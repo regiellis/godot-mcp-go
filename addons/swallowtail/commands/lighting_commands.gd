@@ -6,9 +6,9 @@ extends "res://addons/swallowtail/commands/base_command.gd"
 ## ReflectionProbe/OccluderInstance3D/LightmapProbe), sets GI participation (light bake mode,
 ## geometry gi_mode), toggles SDFGI on the WorldEnvironment, and bakes.
 ##
-## Reality check from the live 4.7 API (verified via engine.class_info, not memory): only
+## Reality check from the live API (verified via engine.class_info, not memory): only
 ## VoxelGI exposes a script-callable bake(). LightmapGI and OccluderInstance3D bake ONLY through
-## the editor toolbar/plugin in 4.7 (there is no node bake()), so lighting.bake configures and
+## the editor toolbar/plugin as of 4.8 (there is no node bake()), so lighting.bake configures and
 ## bakes VoxelGI, and returns a clear error for the others telling you to bake from the toolbar.
 ##
 ## The *_2d commands cover 2D lighting (a separate render path). A PointLight2D is INVISIBLE
@@ -115,7 +115,7 @@ func _bake(params: Dictionary) -> Dictionary:
 			"note": "" if baked else "bake() ran but produced no probe_data. A headless editor has no rendering device for GI; bake from a windowed editor."})
 
 	if node is LightmapGI or node is OccluderInstance3D:
-		return error(-32000, "%s cannot be baked from script in 4.7 (no node bake() exists)" % node.get_class(),
+		return error(-32000, "%s cannot be baked from script as of 4.8 (no node bake() exists)" % node.get_class(),
 			{"suggestion": "Configure it here, then trigger the bake from the editor toolbar (Bake Lightmaps / Bake Occluders). Only VoxelGI exposes a scriptable bake()."} as Dictionary)
 
 	return error_invalid_params("Node '%s' (%s) is not a bakeable GI node" % [rn[0], node.get_class()])
@@ -521,7 +521,7 @@ func get_command_docs() -> Dictionary:
 			],
 		},
 		"lighting.bake": {
-			"description": "Bake a GI node. Only VoxelGI is script-bakeable in 4.7; LightmapGI/OccluderInstance3D return an error telling you to bake from the editor toolbar. Bake from a windowed editor (headless has no rendering device).",
+			"description": "Bake a GI node. Only VoxelGI is script-bakeable as of 4.8; LightmapGI/OccluderInstance3D return an error telling you to bake from the editor toolbar. Bake from a windowed editor (headless has no rendering device).",
 			"params": [
 				doc_param("node_path", "NodePath", true, "The VoxelGI to bake."),
 			],

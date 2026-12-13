@@ -39,6 +39,11 @@ const _MCP_HTTP_SETTING := "swallowtail/network/mcp_http"
 const _HTTP_PORT_SETTING := "swallowtail/network/http_port"
 const _HTTP_TYPED_SETTING := "swallowtail/network/http_typed"
 
+## New built-in and external resources get a random id before each scene save
+## (services/resource_ids.gd), because 4.4+ seeds the generated ids from the save
+## path and two branches of one scene otherwise collide. Default true.
+const ResourceIds := preload("res://addons/swallowtail/services/resource_ids.gd")
+
 var _server: Node
 var _http_server: Node
 var _router: Node
@@ -108,6 +113,11 @@ func _enter_tree() -> void:
 	_server.command_router = _router
 	_server.http_server = _http_server  # null when the HTTP endpoint is disabled
 	add_child(_server)
+	# Pushed events (events.subscribe): the server fans each one out to the peers
+	# subscribed to its topic, and does nothing when none are.
+	_server.play_state = Callable(EditorInterface, "is_playing_scene")
+	activity_log.recorded.connect(_server.publish_activity)
+	_router.call_recorded.connect(_server.publish_call)
 	_server.start()
 
 	# Let the HTTP endpoint refresh the discovery file after a resume-rebind.
@@ -155,6 +165,24 @@ func _enable_plugin() -> void:
 
 func _disable_plugin() -> void:
 	_remove_autoloads()
+
+
+## The editor calls this on every plugin before it packs a scene to save it
+## (EditorNode::_save_scene, apply_changes_in_editors), and also on tab switches
+## and before a run, where an early id is harmless. Every open scene is stamped,
+## since Save All packs the background tabs too; below 4.5 the editor cannot list
+## them, so the current scene alone is stamped there.
+func _apply_changes() -> void:
+	if not bool(Identity.setting(ResourceIds.SETTING, true)):
+		return
+	var roots: Array = []
+	if EditorInterface.has_method("get_open_scene_roots"):
+		roots = EditorInterface.call("get_open_scene_roots")
+	elif EditorInterface.get_edited_scene_root() != null:
+		roots = [EditorInterface.get_edited_scene_root()]
+	for root: Node in roots:
+		if root != null and not root.scene_file_path.is_empty():
+			ResourceIds.stamp_scene(root, root.scene_file_path)
 
 
 ## Register the addon's project settings idempotently. set_initial_value(0) keeps
@@ -227,6 +255,15 @@ func _register_settings() -> void:
 		"type": TYPE_BOOL,
 	})
 	ProjectSettings.set_as_basic(_HTTP_TYPED_SETTING, true)
+
+	# Random ids for new resources (default true), same non-dirtying rules.
+	if not ProjectSettings.has_setting(ResourceIds.SETTING):
+		ProjectSettings.set_setting(ResourceIds.SETTING, true)
+	ProjectSettings.set_initial_value(ResourceIds.SETTING, true)
+	ProjectSettings.add_property_info({
+		"name": ResourceIds.SETTING,
+		"type": TYPE_BOOL,
+	})
 
 
 ## Whether the streamable-HTTP MCP endpoint should run (default true when unset).

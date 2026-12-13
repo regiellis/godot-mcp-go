@@ -1,6 +1,8 @@
 @tool
 extends "res://addons/swallowtail/commands/base_command.gd"
 
+const KeyNames := preload("res://addons/swallowtail/utils/key_names.gd")
+
 
 func get_commands() -> Dictionary:
 	return {
@@ -82,6 +84,14 @@ func _set_action(params: Dictionary) -> Dictionary:
 
 	var deadzone := float(params.get("deadzone", 0.5))
 
+	# Every key name is checked before anything is written, so one typo refuses
+	# the whole call rather than saving the other events beside a keycode 0.
+	for i in event_defs.size():
+		if event_defs[i] is Dictionary:
+			var bad_key := _key_event_error(event_defs[i], i)
+			if not bad_key.is_empty():
+				return bad_key
+
 	var events: Array[InputEvent] = []
 	for event_def in event_defs:
 		if not event_def is Dictionary:
@@ -134,14 +144,34 @@ func _serialize_event(event: InputEvent) -> Dictionary:
 	return {"type": event.get_class()}
 
 
-## Accept both "KEY_SPACE" (GlobalScope constant) and "Space" (display name).
+## Accept both "KEY_SPACE" (GlobalScope constant) and "Space" (display name),
+## through the lookup game_input uses (utils/key_names.gd).
 func _keycode(s: String) -> int:
-	if s.is_empty():
-		return KEY_NONE
-	if s.begins_with("KEY_"):
-		var c := ClassDB.class_get_integer_constant("@GlobalScope", s)
-		return c if c != 0 else OS.find_keycode_from_string(s.substr(4))
-	return OS.find_keycode_from_string(s)
+	return KeyNames.keycode(s)
+
+
+## The -32602 refusal for key event `i` of input_map.set_action, or {}. keycode
+## and physical_keycode are each optional, since an empty one is how a binding
+## names only the other (the editor saves a physical-key binding with keycode 0),
+## but a name that is given must resolve, and at least one must be given: a key
+## event with neither is saved as a binding no key ever triggers.
+func _key_event_error(def: Dictionary, i: int) -> Dictionary:
+	if String(def.get("type", "")) != "key":
+		return {}
+	var given := 0
+	for field in ["keycode", "physical_keycode"]:
+		var key_name := str(def.get(field, ""))
+		if key_name.is_empty():
+			continue
+		given += 1
+		var check := KeyNames.resolve(key_name, field)
+		if not check["ok"]:
+			var data: Dictionary = check["data"]
+			data["event"] = i
+			return error(-32602, "events[%d]: %s" % [i, check["message"]], data)
+	if given == 0:
+		return error(-32602, "events[%d]: a key event needs keycode or physical_keycode" % i, {"event": i})
+	return {}
 
 
 func _parse_event(def: Dictionary) -> InputEvent:
@@ -181,7 +211,7 @@ func get_command_docs() -> Dictionary:
 			],
 		},
 		"input_map.set_action": {
-			"description": "Create or overwrite an input action's events and deadzone, persisted to project.godot. Replaces the action's existing events. Keys accept both 'KEY_SPACE' and 'Space' forms.",
+			"description": "Create or overwrite an input action's events and deadzone, persisted to project.godot. Replaces the action's existing events. Keys accept both 'KEY_SPACE' and 'Space' forms; an unknown key name, or a key event with neither keycode nor physical_keycode, refuses the whole call with -32602 (with a did-you-mean) and saves nothing.",
 			"params": [
 				doc_param("action", "String", true, "Action name to create or overwrite (e.g. 'jump')."),
 				doc_param("events", "Array", true, "JSON array of event objects. Each has 'type' (key, mouse_button, joypad_button, or joypad_motion) plus fields: key uses keycode/physical_keycode (and ctrl/shift/alt/meta); mouse_button and joypad_button use button_index; joypad_motion uses axis and axis_value."),

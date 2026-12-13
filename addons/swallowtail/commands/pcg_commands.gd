@@ -369,7 +369,9 @@ func _emit_scene(params: Dictionary, transforms: Array, stats: Dictionary) -> Di
 	undo_redo.add_do_reference(container)
 	var instances: Array[Node] = []
 	for t: Transform3D in transforms:
-		var inst := (packed as PackedScene).instantiate()
+		# GEN_EDIT_STATE_INSTANCE keeps the link to the source scene; without it
+		# the save writes every value of the source's root onto each instance.
+		var inst := (packed as PackedScene).instantiate(PackedScene.GEN_EDIT_STATE_INSTANCE)
 		if inst is Node3D:
 			(inst as Node3D).transform = inv * t  # container sits under parent at identity-ish; keep world placement
 		instances.append(inst)

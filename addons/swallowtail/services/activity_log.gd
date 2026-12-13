@@ -4,7 +4,8 @@ extends Node
 ## Buffers EDITOR activity (selection changes, scene switches, saves, undo/redo
 ## history bumps) into a bounded ring polled by editor.activity, so an agent
 ## sharing the editor with a human is not blind to what the human just did.
-## Pull, not push: same cursor contract as services/game_error_log.gd.
+## Polled with the same cursor contract as services/game_error_log.gd, and also
+## pushed: each entry is emitted as `recorded` for events/activity subscribers.
 ##
 ## Honesty note: "edit" events come from EditorUndoRedoManager.version_changed,
 ## which also fires for actions the MCP's own commands commit, so an agent
@@ -12,6 +13,10 @@ extends Node
 ## almost always the human.
 
 const MAX_ENTRIES := 200
+
+## Emitted with each entry as it is recorded (the same dictionary poll() returns,
+## seq included). websocket_server.gd pushes it to events/activity subscribers.
+signal recorded(entry: Dictionary)
 
 var _entries: Array = []  # ring buffer of event dicts, each tagged with a seq
 var _seq: int = 0         # monotonic id handed to each entry; the poll cursor
@@ -92,6 +97,7 @@ func _record(type: String, data: Dictionary) -> void:
 	_seq += 1
 	while _entries.size() > MAX_ENTRIES:
 		_entries.pop_front()
+	recorded.emit(entry)
 
 
 ## Return buffered events with seq >= since_seq, oldest first, capped to the

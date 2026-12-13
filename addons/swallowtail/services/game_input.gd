@@ -1,11 +1,14 @@
 extends Node
 
 ## Autoload that runs INSIDE the played game (declared in project.godot). It
-## polls user://mcp_input_commands for events written by the editor-side input
-## commands and injects them via Input.parse_input_event / viewport.push_input.
+## polls user://mcp_input_commands_<suffix> for events written by the editor-side
+## input commands and injects them via Input.parse_input_event / viewport.push_input.
 ## Fire-and-forget: the editor does not wait for a response.
 
-const COMMANDS_PATH := "user://mcp_input_commands"
+const Identity = preload("res://addons/swallowtail/identity.gd")
+const KeyNames := preload("res://addons/swallowtail/utils/key_names.gd")
+
+var _commands_path := "user://mcp_input_commands" + Identity.ipc_suffix()
 
 ## Ceiling on the pending sequence queue. Payloads APPEND (see inject_payload),
 ## so a caller firing faster than the queue drains would otherwise grow it without
@@ -29,17 +32,17 @@ func _process(_delta: float) -> void:
 		if _frames_waited >= _frame_delay:
 			_frames_waited = 0
 			_dispatch_next()
-	if FileAccess.file_exists(COMMANDS_PATH):
+	if FileAccess.file_exists(_commands_path):
 		_read_commands()
 
 
 func _read_commands() -> void:
-	var file := FileAccess.open(COMMANDS_PATH, FileAccess.READ)
+	var file := FileAccess.open(_commands_path, FileAccess.READ)
 	if file == null:
 		return
 	var text := file.get_as_text()
 	file.close()
-	DirAccess.remove_absolute(COMMANDS_PATH)
+	DirAccess.remove_absolute(_commands_path)
 
 	var parsed = JSON.parse_string(text)
 	if parsed == null:
@@ -125,12 +128,7 @@ func _create_event(data: Dictionary) -> InputEvent:
 
 func _key_event(data: Dictionary) -> InputEventKey:
 	var event := InputEventKey.new()
-	var keycode_str: String = data.get("keycode", "")
-	# GlobalScope is not a ClassDB class. Resolve its documented KEY_* spelling through
-	# OS instead; keypad constants use underscores where Godot's key names use spaces.
-	if keycode_str.begins_with("KEY_"):
-		keycode_str = keycode_str.substr(4).replace("_", " ")
-	event.keycode = OS.find_keycode_from_string(keycode_str)
+	event.keycode = KeyNames.keycode(str(data.get("keycode", "")))
 	event.pressed = data.get("pressed", true)
 	event.shift_pressed = data.get("shift", false)
 	event.ctrl_pressed = data.get("ctrl", false)

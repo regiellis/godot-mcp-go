@@ -153,7 +153,7 @@ func _meshlibrary_from_scene(params: Dictionary) -> Dictionary:
 		return error(-32000, "No MeshInstance3D items found among the scene root's children")
 
 	var made_dir := ensure_parent_dir(output_path)
-	var err := ResourceSaver.save(lib, output_path)
+	var err := save_resource(lib, output_path)
 	if err != OK:
 		return error_internal("Failed to save MeshLibrary: %s" % error_string(err))
 	notify_fs_changed(output_path)

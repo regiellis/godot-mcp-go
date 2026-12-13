@@ -52,11 +52,13 @@ func _setup_session(session_id: int) -> void:
 	_sessions[session_id] = session
 	# A lambda captures this RefCounted bridge, forming a cycle through _sessions
 	# when an editor closes before the session ever emits stopped.
-	session.stopped.connect(_on_session_stopped.bind(session_id))
+	session.stopped.connect(_on_session_stopped)
 
 
-func _on_session_stopped(session_id: int) -> void:
-	_sessions.erase(session_id)
+## Godot calls _setup_session once per debugger tab, not once per run, and reuses
+## the tab for the next run. Erasing the session here lost it for good, so every
+## run after the first had no session; active_sessions() filters on is_active().
+func _on_session_stopped() -> void:
 	_retire_run()
 
 

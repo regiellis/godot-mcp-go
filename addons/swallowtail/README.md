@@ -41,8 +41,8 @@ and `GODOT_MCP_` variables.
 
 ## Requirements
 
-Godot 4.7 is the target and 4.3 is the floor, in beta: run against the 4.3.0, 4.4, 4.5 and 4.6
-stables, `4.7.1-rc`, `4.7.2-rc`, and a `4.8-dev` build from master. A group needing a newer API is
+Godot 4.8 is the target and 4.3 is the floor, in beta: run against the official 4.3, 4.4.1, 4.5.2,
+4.6.3, 4.7.2 and 4.8 stables. A group needing a newer API is
 skipped and listed under `unavailable_groups` in `engine.commands`. The addon alone is enough for an
 HTTP-capable MCP client. The command line tool and the agent skill are separate downloads from the
 repository releases.
