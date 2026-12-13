@@ -7,6 +7,10 @@ extends Node
 
 var editor_plugin: EditorPlugin
 
+## Emitted with each recorded call, the same dictionary stats_snapshot()'s
+## `recent` carries. websocket_server.gd pushes it to events/calls subscribers.
+signal call_recorded(entry: Dictionary)
+
 var _handlers: Dictionary = {}  # "group.command" -> Callable
 var _docs: Dictionary = {}      # "group.command" -> {description, params:[...]} (optional per command)
 var _unavailable: Array = []    # [{file, reason}] built-in groups this engine could not load
@@ -380,6 +384,7 @@ func _record(method: String, ok: bool, ms: int, params: Dictionary, failure: Dic
 	_history.append(entry)
 	if _history.size() > HISTORY_MAX:
 		_history.remove_at(0)
+	call_recorded.emit(entry)
 
 
 ## Bound retained diagnostics and omit common credential fields. A changed or

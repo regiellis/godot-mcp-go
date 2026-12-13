@@ -99,7 +99,8 @@
   {{if not .Connected}}
   <div class="offline-strip">
     <span class="offline-head">EDITOR NOT REACHABLE</span>
-    <span class="offline-sub">start the editor with the swallowtail plugin enabled, and the dashboard reconnects automatically</span>
+    {{/* A specific reason (another project's editor answered, a bad port setting) beats the generic hint. */}}
+    <span class="offline-sub">{{if and .LastErr (ne .LastErr "connecting") (ne .LastErr "editor not reachable") (ne .LastErr "connection lost")}}{{.LastErr}}{{else}}start the editor with the swallowtail plugin enabled, and Studio reconnects automatically{{end}}</span>
   </div>
   {{end}}
 </div>

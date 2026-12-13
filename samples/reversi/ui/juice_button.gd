@@ -191,7 +191,8 @@ func refuse() -> void:
 
 ## Fires the button as though it had been clicked, so a menu can drive it from
 ## the keyboard without synthesising an input event. A disabled one refuses.
-func press() -> void:
+## Not named press(): Godot 4.8 gave BaseButton a native method by that name.
+func activate() -> void:
 	if disabled:
 		refuse()
 		return

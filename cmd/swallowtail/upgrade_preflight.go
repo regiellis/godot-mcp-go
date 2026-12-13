@@ -76,7 +76,7 @@ func runUpgradePreflight(args []string) int {
 		`Reads the project the way nothing else can once an editor has touched it:
 the feature tag and config version, each .gdextension and whether it has a
 build for this machine, TileMap nodes still in scenes, the GDScript patterns
-the 4.3-to-4.7 range broke, missing .uid sidecars, and every ext_resource path
+the 4.3-to-4.8 range broke, missing .uid sidecars, and every ext_resource path
 that no longer exists.
 
 A GDExtension with no build for this platform is a hard refusal. Those binaries

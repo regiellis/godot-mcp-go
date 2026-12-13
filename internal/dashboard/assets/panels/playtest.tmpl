@@ -1,0 +1,254 @@
+{{define "panel-playtest"}}<div class="sp-root pt-root" id="pt-root" data-project="{{if .ProjectDir}}1{{else}}0{{end}}">
+  <div class="sp-toolbar pt-rec">
+    <span class="sp-label">Record</span>
+    <input class="sp-input pt-name" id="pt-name" type="text" placeholder="run1" spellcheck="false" aria-label="Session name">
+    <button class="sp-btn primary" id="pt-start" type="button" disabled>Start</button>
+    <input class="sp-input pt-label" id="pt-label" type="text" placeholder="checkpoint" spellcheck="false" aria-label="Checkpoint label">
+    <button class="sp-btn" id="pt-mark" type="button" disabled>Mark</button>
+    <button class="sp-btn danger" id="pt-stop" type="button" disabled>Stop</button>
+    <span class="pt-live" id="pt-live"><span class="sp-dim">game state unknown</span></span>
+    <span class="sp-spacer"></span>
+    <label class="sp-label pt-fps-label" for="pt-fps">Target fps</label>
+    <input class="sp-input pt-fps" id="pt-fps" type="number" min="1" max="1000" step="1" value="{{.TargetFPS}}">
+  </div>
+  <div class="sp-toolbar pt-cmp">
+    <span class="sp-label">Compare</span>
+    <select class="sp-select pt-sel" id="pt-before" aria-label="Before session"></select>
+    <span class="sp-dim">&#8594;</span>
+    <select class="sp-select pt-sel" id="pt-after" aria-label="After session"></select>
+    <button class="sp-btn" id="pt-compare" type="button" disabled>Compare</button>
+    <span class="sp-spacer"></span>
+    <span class="sp-busy" id="pt-status"></span>
+  </div>
+  <div class="sp-split two pt-split">
+    <div class="sp-pane pt-list-pane">
+      <div class="sp-pane-head"><span class="sp-pane-title">Sessions</span><button class="pt-refresh" id="pt-refresh" type="button" title="Reread the sessions folder">Refresh</button></div>
+      <div id="pt-list"><div class="sp-busy">reading sessions…</div></div>
+    </div>
+    <div class="sp-pane pt-main" id="pt-main">
+      <div class="sp-empty">Select a session to read its report, or pick two above and compare them.</div>
+    </div>
+  </div>
+</div>{{end}}
+
+{{define "playtest-list"}}
+{{- if .NoProject -}}
+<div class="sp-empty">Studio does not know the project, so it cannot find the sessions folder. Run studio from the project, or pass <code>--project</code>: <code>swallowtail studio --project path/to/project</code></div>
+{{- else if .Err -}}
+<div class="sp-error">{{.Err}}</div>
+{{- else if .NoSessions -}}
+<div class="sp-empty">No sessions recorded yet. Record one: <code>swallowtail playtest start --name run1</code> while the game plays, then <code>swallowtail playtest stop</code>. Or use Start above.</div>
+<div class="pt-dir sp-dim">{{.Dir}}</div>
+{{- else -}}
+<ul class="sp-list pt-sessions">
+{{- range .Entries}}
+  <li class="pt-session{{if .Err}} pt-bad{{end}}" data-file="{{.File}}" data-name="{{if .Name}}{{.Name}}{{else}}{{.File}}{{end}}"{{if .Err}} data-bad="1"{{end}}>
+    {{- if .Err}}
+    <div class="pt-s-top"><span class="err-chip">ERR</span> <span class="pt-s-name">{{.File}}</span></div>
+    <div class="pt-s-err">{{.Err}}</div>
+    {{- else}}
+    <div class="pt-s-top"><span class="pt-s-name">{{if .Name}}{{.Name}}{{else}}session{{end}}</span><span class="pt-s-when">{{ptWhen .Started}}</span></div>
+    <div class="pt-s-meta">
+      <span>{{ptNum .DurationS 1}}s</span><span>{{.Frames}} frames</span>
+      {{- if .Marks}}<span>{{.Marks}} mark{{if ne .Marks 1}}s{{end}}</span>{{end}}
+      {{- if .Events}}<span>{{.Events}} event{{if ne .Events 1}}s{{end}}</span>{{end}}
+      {{- if .Errors}}<span class="pt-s-errs">{{.Errors}} error{{if ne .Errors 1}}s{{end}}</span>{{end}}
+      {{- if .Headless}}<span>headless</span>{{end}}
+      {{- if .Truncated}}<span class="pt-s-errs">partial</span>{{end}}
+    </div>
+    <div class="pt-s-file">{{.File}}</div>
+    {{- end}}
+  </li>
+{{- end}}
+</ul>
+<div class="pt-dir sp-dim">{{.Dir}}</div>
+{{- end}}
+{{end}}
+
+{{define "playtest-error"}}<div class="pt-errpage">
+  <div class="pt-h1">{{.Title}}</div>
+  {{if .File}}<div class="pt-sub mono">{{.File}}</div>{{end}}
+  <div class="sp-error">{{.Message}}</div>
+</div>{{end}}
+
+{{define "playtest-report"}}{{$r := .Report}}{{$s := $r.Session}}{{$f := $r.Frames}}<div class="pt-report">
+  <div class="pt-head">
+    <div class="pt-h1">{{if $s.Name}}{{$s.Name}}{{else}}session{{end}}</div>
+    <div class="pt-sub">
+      <span>{{ptWhen $s.StartedUnix}}</span>
+      {{if $s.ProjectName}}<span>{{$s.ProjectName}}</span>{{end}}
+      {{if $s.EngineVersion}}<span>Godot {{$s.EngineVersion}}</span>{{end}}
+      <span>{{$s.DisplayServer}}{{if $s.Headless}} (headless){{end}}</span>
+      {{if $s.Scene}}<span>{{$s.Scene}}</span>{{end}}
+      {{if $s.ViewportSize}}<span>{{ptJoinInts $s.ViewportSize}}</span>{{end}}
+      {{if $s.Adapter}}<span>{{$s.Adapter}}</span>{{end}}
+      <span>ended by {{if $s.EndedBy}}{{$s.EndedBy}}{{else}}-{{end}}</span>
+    </div>
+    <div class="pt-file mono">{{$r.Source}}</div>
+  </div>
+
+  {{if $s.Truncated}}<div class="sp-error">The session hit a recorder cap and is partial. Dropped: {{range $i, $d := .Dropped}}{{if $i}}, {{end}}{{$d}}{{end}}. Numbers cover what was kept.</div>{{end}}
+
+  <div class="pt-stats">
+    <div class="pt-stat lead"><div class="pt-num">{{ptNum $s.DurationS 1}}<small>s</small></div><div class="sp-label">Duration</div></div>
+    <div class="pt-stat"><div class="pt-num">{{$f.Count}}</div><div class="sp-label">Frames</div></div>
+    <div class="pt-stat"><div class="pt-num">{{ptNum $f.AvgFPS 1}}</div><div class="sp-label">Avg fps</div></div>
+    <div class="pt-stat"><div class="pt-num{{if gt $f.P95MS .Slow.ThresholdMS}} warn{{end}}">{{ptNum $f.P95MS 2}}<small>ms</small></div><div class="sp-label">p95 frame</div></div>
+    <div class="pt-stat"><div class="pt-num">{{ptNum $f.OnePercentLowFPS 1}}</div><div class="sp-label">1% low fps</div></div>
+    <div class="pt-stat"><div class="pt-num{{if $r.Spikes.Count}} err{{end}}">{{$r.Spikes.Count}}</div><div class="sp-label">Spikes</div></div>
+    <div class="pt-stat"><div class="pt-num{{if $r.Errors.Count}} err{{end}}">{{if eq $r.Errors.Capture "unavailable"}}&#8212;{{else}}{{$r.Errors.Count}}{{end}}</div><div class="sp-label">Errors</div></div>
+  </div>
+
+  <div class="pt-sec">
+    <div class="sp-pane-head"><span class="sp-pane-title">Findings</span><span class="sp-pane-sub">{{len $r.Findings}}</span></div>
+    {{if not $r.Findings}}<div class="pt-p sp-dim">Nothing stood out.</div>{{end}}
+    {{range $r.Findings}}<div class="pt-finding sev-{{.Severity}}">
+      <div><span class="pt-sev">{{.Severity}}</span> <b>{{.Title}}</b></div>
+      {{if .Detail}}<div class="pt-p">{{.Detail}}</div>{{end}}
+      {{if .LookAt}}<div class="pt-p sp-dim">Look at: {{.LookAt}}</div>{{end}}
+    </div>{{end}}
+  </div>
+
+  <div class="pt-sec">
+    <div class="sp-pane-head"><span class="sp-pane-title">Frame time</span><span class="sp-pane-sub">budget {{ptNum $f.BudgetMS 2}} ms at {{ptNum $f.TargetFPS 2}} fps</span></div>
+    {{if eq $f.Count 0}}<div class="pt-p sp-dim">No frames were recorded.</div>{{else}}
+    {{with .Strip}}<div class="pt-strip">
+      <div class="pt-strip-plot">
+        <svg viewBox="0 0 {{.ViewW}} {{.ViewH}}" preserveAspectRatio="none" role="img" aria-label="Frame time per frame">
+          {{range .Bars}}<rect class="{{.Class}}" x="{{.X}}" y="{{.Y}}" width="{{.W}}" height="{{.H}}"></rect>{{end}}
+        </svg>
+        <div class="pt-line budget" style="bottom: {{.BudgetPct}}%"><span>budget {{ptNum .BudgetMS 2}} ms</span></div>
+        {{if lt .SlowPct 100.0}}<div class="pt-line slow" style="bottom: {{.SlowPct}}%"><span>slow {{ptNum .SlowMS 2}} ms</span></div>{{end}}
+        {{range .Ticks}}<div class="pt-tick" style="left: {{.Pct}}%"><span>{{.Label}}</span></div>{{end}}
+      </div>
+      <div class="pt-strip-axis"><span>0s</span><span>scale 0 to {{ptNum .ScaleMS 1}} ms</span><span>{{ptNum .DurationS 1}}s</span></div>
+      <div class="pt-strip-note sp-dim">{{.Frames}} frames, {{if gt .PerBar 1}}each bar the worst of {{.PerBar}} frames{{else}}one bar per frame{{end}}. Blue within budget, grey over it, amber over the slow line, red over the {{ptNum .SpikeMS 2}} ms spike threshold.{{if .Clipped}} {{.Clipped}} bar(s) run past the scale and are clipped (marked at the top).{{end}}</div>
+    </div>{{end}}
+    <div class="sp-kv pt-kv">
+      <div class="k">Average</div><div class="v">{{ptNum $f.AvgMS 2}} ms ({{ptNum $f.AvgFPS 1}} fps)</div>
+      <div class="k">p50 / p95 / p99</div><div class="v">{{ptNum $f.P50MS 2}} / {{ptNum $f.P95MS 2}} / {{ptNum $f.P99MS 2}} ms</div>
+      <div class="k">Worst frame</div><div class="v">{{ptNum $f.MaxMS 2}} ms</div>
+      <div class="k">1% low / 0.1% low</div><div class="v">{{ptNum $f.OnePercentLowFPS 1}} / {{ptNum $f.PointOnePercentLowFPS 1}} fps</div>
+      <div class="k">Frames over {{ptNum .Slow.ThresholdMS 2}} ms</div><div class="v">{{.Slow.Count}} ({{ptNum $f.SlowFramesPct 2}}%)</div>
+    </div>
+    {{end}}
+  </div>
+
+  <div class="pt-sec">
+    <div class="sp-pane-head"><span class="sp-pane-title">Spikes</span><span class="sp-pane-sub">{{if $r.Spikes.ThresholdMS}}over {{ptNum $r.Spikes.ThresholdMS 2}} ms, {{ptNum $r.Spikes.PerMinute 2}}/min{{end}}</span></div>
+    {{if eq $r.Spikes.Count 0}}<div class="pt-p sp-dim">{{if $r.Spikes.ThresholdMS}}None over the {{ptNum $r.Spikes.ThresholdMS 2}} ms threshold (twice the median and at least 8 ms over it).{{else}}Not enough frames to judge.{{end}}</div>{{else}}
+    <div class="pt-p sp-dim">{{$r.Spikes.Count}} spike(s), {{$r.Spikes.Frames}} frame(s) in total; consecutive spike frames count as one. Worst first.</div>
+    <table class="pt-table"><thead><tr><th class="ra">Time</th><th class="ra">Worst</th><th class="ra">Frames</th><th>Section</th><th>Preceded by</th><th>Counter change</th></tr></thead><tbody>
+    {{range $r.Spikes.Worst}}<tr>
+      <td class="ra">{{ptNum .TS 2}}s</td><td class="ra err">{{ptNum .WorstMS 1}} ms</td><td class="ra">{{.Frames}}</td><td>{{.Section}}</td>
+      <td>{{with .PrecededBy}}{{.Kind}} '{{.Name}}', {{if lt .GapMS 0.0}}{{ptNum (ptNeg .GapMS) 0}} ms into the frame{{else}}{{ptNum .GapMS 0}} ms before{{end}}{{else}}<span class="sp-dim">nothing in the last second</span>{{end}}</td>
+      <td>{{$cd := ptCounters .Counters}}{{if or (eq $cd "none") (eq $cd "no sample")}}<span class="sp-dim">{{$cd}}</span>{{else}}{{$cd}}{{end}}</td>
+    </tr>{{end}}
+    </tbody></table>{{end}}
+  </div>
+
+  <div class="pt-sec">
+    <div class="sp-pane-head"><span class="sp-pane-title">Slow frames</span><span class="sp-pane-sub">over {{ptNum .Slow.ThresholdMS 2}} ms ({{ptNum .SlowFactor 1}}x budget)</span></div>
+    {{if eq .Slow.Count 0}}<div class="pt-p sp-dim">No frame ran over {{ptNum .Slow.ThresholdMS 2}} ms.</div>{{else}}
+    <div class="pt-p sp-dim">{{.Slow.Count}} frame(s), {{ptNum .Slow.Pct 2}}% of the session. The {{len .Slow.Worst}} worst:</div>
+    <table class="pt-table"><thead><tr><th class="ra">Time</th><th class="ra">Frame</th><th class="ra">Length</th><th>Section</th></tr></thead><tbody>
+    {{range .Slow.Worst}}<tr><td class="ra">{{ptNum .TS 2}}s</td><td class="ra">{{.Frame}}</td><td class="ra warn">{{ptNum .MS 2}} ms</td><td>{{.Section}}</td></tr>{{end}}
+    </tbody></table>{{end}}
+  </div>
+
+  <div class="pt-sec">
+    <div class="sp-pane-head"><span class="sp-pane-title">Sections</span><span class="sp-pane-sub">each checkpoint starts one</span></div>
+    {{if not $r.Sections}}<div class="pt-p sp-dim">No sections.</div>{{else}}
+    <table class="pt-table"><thead><tr><th class="ra">#</th><th>Section</th><th class="ra">Start</th><th class="ra">Duration</th><th class="ra">Frames</th><th class="ra">p95 ms</th><th class="ra">Spikes</th><th class="ra">Inputs</th><th class="ra">Errors</th><th class="ra">Events</th></tr></thead><tbody>
+    {{range $r.Sections}}<tr><td class="ra">{{.Index}}</td><td>{{ptSection .}}</td><td class="ra">{{ptNum .StartS 1}}s</td><td class="ra">{{ptNum .DurationS 1}}s</td><td class="ra">{{.Frames}}</td><td class="ra">{{ptNum .P95MS 2}}</td><td class="ra">{{.Spikes}}</td><td class="ra">{{.Inputs}}</td><td class="ra">{{.Errors}}</td><td class="ra">{{.EventTotal}}</td></tr>{{end}}
+    </tbody></table>{{end}}
+    {{if .Marks}}<div class="pt-subhead sp-label">Marks</div>
+    <table class="pt-table"><thead><tr><th class="ra">Time</th><th class="ra">Frame</th><th>Label</th><th>Source</th></tr></thead><tbody>
+    {{range .Marks}}<tr><td class="ra">{{ptNum (ptDiv .TMS 1000) 2}}s</td><td class="ra">{{ptNum .Frame 0}}</td><td>{{.Label}}</td><td class="sp-dim">{{.Source}}</td></tr>{{end}}
+    </tbody></table>{{if .MoreMarks}}<div class="pt-p sp-dim">{{.MoreMarks}} more marks in the session file.</div>{{end}}{{end}}
+  </div>
+
+  <div class="pt-sec">
+    <div class="sp-pane-head"><span class="sp-pane-title">Events</span><span class="sp-pane-sub">{{$r.Events.Total}}{{if $r.Events.Total}}, {{ptNum $r.Events.PerMinute 2}}/min{{end}}</span></div>
+    {{if eq $r.Events.Total 0}}<div class="pt-p sp-dim">None. Game code reports events with <code>MCPGameInspector.playtest_event(name, data)</code>; the CLI posts them with <code>swallowtail playtest event --name NAME</code>.</div>{{else}}
+    <table class="pt-table"><thead><tr><th>Event</th><th class="ra">Count</th><th class="ra">Per minute</th></tr></thead><tbody>
+    {{range $r.Events.ByName}}<tr><td>{{.Name}}</td><td class="ra">{{.Count}}</td><td class="ra">{{ptNum .PerMinute 2}}</td></tr>{{end}}
+    </tbody></table>
+    <div class="pt-subhead sp-label">Timeline</div>
+    <table class="pt-table"><thead><tr><th class="ra">Time</th><th>Event</th><th>Source</th><th>Data</th></tr></thead><tbody>
+    {{range .Events}}<tr><td class="ra">{{ptNum .TS 2}}s</td><td>{{.Name}}</td><td class="sp-dim">{{.Source}}</td><td class="pt-data">{{.Data}}</td></tr>{{end}}
+    </tbody></table>{{if .MoreEvents}}<div class="pt-p sp-dim">{{.MoreEvents}} more events in the session file.</div>{{end}}{{end}}
+    <div class="pt-p sp-dim">Input: {{if $r.Input.Count}}{{$r.Input.Count}} injected event(s), {{ptNum $r.Input.PerMinute 1}}/min{{range $k, $v := $r.Input.ByType}}, {{$k}} {{$v}}{{end}}.{{else}}no input.* events were injected while recording.{{end}}</div>
+  </div>
+
+  <div class="pt-sec">
+    <div class="sp-pane-head{{if $r.Errors.Count}} err{{end}}"><span class="sp-pane-title">Runtime errors</span><span class="sp-pane-sub">capture {{$r.Errors.Capture}}</span></div>
+    {{if eq $r.Errors.Capture "unavailable"}}<div class="pt-p sp-dim">Not captured: the game's engine predates the error logger (Godot 4.5).</div>
+    {{else if eq $r.Errors.Count 0}}<div class="pt-p sp-dim">None.</div>{{else}}
+    <table class="pt-table"><thead><tr><th class="ra">Time</th><th>Kind</th><th>Section</th><th>Message</th><th>Where</th></tr></thead><tbody>
+    {{range $r.Errors.List}}<tr class="pt-err-row"><td class="ra">{{ptNum .TS 2}}s</td><td>{{.Kind}}</td><td>{{.Section}}</td><td>{{.Message}}</td><td class="mono">{{if .Where}}{{.Where}}{{else}}-{{end}}</td></tr>{{end}}
+    </tbody></table>{{if gt .ErrorsMore 0}}<div class="pt-p sp-dim">{{.ErrorsMore}} more not listed; the session file carries them all.</div>{{end}}{{end}}
+  </div>
+
+  <div class="pt-sec">
+    <div class="sp-pane-head"><span class="sp-pane-title">Memory and engine counters</span><span class="sp-pane-sub">{{$r.Counters.Samples}} samples</span></div>
+    {{if eq $r.Counters.Samples 0}}<div class="pt-p sp-dim">No counter samples were recorded.</div>{{else}}{{$c := $r.Counters}}
+    <table class="pt-table"><thead><tr><th>Counter</th><th class="ra">Start</th><th class="ra">End</th><th class="ra">Peak</th><th class="ra">Slope / min</th></tr></thead><tbody>
+      <tr><td>Static memory (MB)</td><td class="ra">{{ptNum $c.StaticMB.Start 2}}</td><td class="ra">{{ptNum $c.StaticMB.End 2}}</td><td class="ra">{{ptNum $c.StaticMB.Peak 2}}</td><td class="ra">{{ptSigned $c.StaticMB.SlopePerMin 2}}</td></tr>
+      <tr><td>Video memory (MB)</td><td class="ra">{{ptNum $c.VideoMB.Start 2}}</td><td class="ra">{{ptNum $c.VideoMB.End 2}}</td><td class="ra">{{ptNum $c.VideoMB.Peak 2}}</td><td class="ra">{{ptSigned $c.VideoMB.SlopePerMin 2}}</td></tr>
+      <tr><td>Texture memory (MB)</td><td class="ra">{{ptNum $c.TextureMB.Start 2}}</td><td class="ra">{{ptNum $c.TextureMB.End 2}}</td><td class="ra">{{ptNum $c.TextureMB.Peak 2}}</td><td class="ra">{{ptSigned $c.TextureMB.SlopePerMin 2}}</td></tr>
+      <tr><td>Objects</td><td class="ra">{{ptNum $c.Objects.Start 0}}</td><td class="ra">{{ptNum $c.Objects.End 0}}</td><td class="ra">{{ptNum $c.Objects.Peak 0}}</td><td class="ra">{{ptSigned $c.Objects.SlopePerMin 2}}</td></tr>
+      <tr><td>Nodes</td><td class="ra">{{ptNum $c.Nodes.Start 0}}</td><td class="ra">{{ptNum $c.Nodes.End 0}}</td><td class="ra">{{ptNum $c.Nodes.Peak 0}}</td><td class="ra">{{ptSigned $c.Nodes.SlopePerMin 2}}</td></tr>
+      <tr><td>Orphan nodes</td><td class="ra">{{ptNum $c.Orphans.Start 0}}</td><td class="ra">{{ptNum $c.Orphans.End 0}}</td><td class="ra">{{ptNum $c.Orphans.Peak 0}}</td><td class="ra">{{ptSigned $c.Orphans.SlopePerMin 2}}</td></tr>
+    </tbody></table>
+    <table class="pt-table"><thead><tr><th>Counter</th><th class="ra">Average</th><th class="ra">Max</th></tr></thead><tbody>
+      <tr><td>Draw calls</td><td class="ra">{{ptNum $c.DrawCalls.Avg 1}}</td><td class="ra">{{ptNum $c.DrawCalls.Max 0}}</td></tr>
+      <tr><td>Primitives</td><td class="ra">{{ptNum $c.Primitives.Avg 0}}</td><td class="ra">{{ptNum $c.Primitives.Max 0}}</td></tr>
+      <tr><td>Process time (ms)</td><td class="ra">{{ptNum $c.ProcessMS.Avg 2}}</td><td class="ra">{{ptNum $c.ProcessMS.Max 2}}</td></tr>
+      <tr><td>Physics time (ms)</td><td class="ra">{{ptNum $c.PhysicsMS.Avg 2}}</td><td class="ra">{{ptNum $c.PhysicsMS.Max 2}}</td></tr>
+    </tbody></table>
+    {{range $c.Notes}}<div class="pt-p sp-dim">Note: {{.}}.</div>{{end}}{{end}}
+  </div>
+
+  <div class="pt-cli"><span class="sp-label">Same report in a terminal</span><code>{{.CLI}}</code></div>
+</div>{{end}}
+
+{{define "playtest-compare"}}{{$c := .Cmp}}<div class="pt-report pt-compare">
+  <div class="pt-head">
+    <div class="pt-h1">Compare</div>
+    <div class="pt-sub"><span>before <b>{{if $c.Before.Name}}{{$c.Before.Name}}{{else}}session{{end}}</b> {{ptWhen $c.Before.Started}}, {{ptNum $c.Before.DurationS 1}}s</span><span>after <b>{{if $c.After.Name}}{{$c.After.Name}}{{else}}session{{end}}</b> {{ptWhen $c.After.Started}}, {{ptNum $c.After.DurationS 1}}s</span></div>
+  </div>
+  <div class="pt-verdict v-{{$c.Verdict}}">
+    <div class="sp-label">Verdict</div>
+    <div class="pt-verdict-word">{{$c.Verdict}}</div>
+    <div class="pt-verdict-note">over {{.Graded}} graded performance metric(s){{if .Ungraded}}; {{.Ungraded}} ungraded because a session was too short for them to mean anything{{end}}.</div>
+  </div>
+  {{if $c.Warnings}}<div class="pt-warn"><div class="sp-label">Read the numbers with these differences in mind</div><ul>{{range $c.Warnings}}<li>{{.}}</li>{{end}}</ul></div>{{end}}
+  <div class="pt-sec">
+    <div class="sp-pane-head"><span class="sp-pane-title">Metrics</span><span class="sp-pane-sub">{{len $c.Metrics}}</span></div>
+    <div class="pt-p sp-dim">A change counts once it exceeds 5% of the before value and the metric's own floor. The memory slope is graded only when both sessions ran a minute or longer, p95 frame time only past 200 frames each, and p99, the worst frame and the 1% low only past 1000, unless a shorter run moved them by 50% or more.</div>
+    <table class="pt-table"><thead><tr><th>Metric</th><th>Unit</th><th class="ra">Before</th><th class="ra">After</th><th class="ra">Change</th><th>Better</th><th>Verdict</th></tr></thead><tbody>
+    {{range $c.Metrics}}<tr class="m-{{.Verdict}}"><td>{{.Name}}</td><td class="sp-dim">{{.Unit}}</td><td class="ra">{{ptNum .Before 2}}</td><td class="ra">{{ptNum .After 2}}</td><td class="ra">{{ptSigned .Delta 2}} <span class="sp-dim">{{ptPct .DeltaPct}}</span></td><td class="sp-dim">{{.Better}}</td><td><span class="pt-v v-{{.Verdict}}">{{.Verdict}}</span></td></tr>{{end}}
+    </tbody></table>
+  </div>
+  {{if $c.Events}}<div class="pt-sec">
+    <div class="sp-pane-head"><span class="sp-pane-title">Events</span></div>
+    <table class="pt-table"><thead><tr><th>Event</th><th class="ra">Before</th><th class="ra">After</th><th class="ra">Before / min</th><th class="ra">After / min</th></tr></thead><tbody>
+    {{range $c.Events}}<tr><td>{{.Name}}</td><td class="ra">{{.Before}}</td><td class="ra">{{.After}}</td><td class="ra">{{ptNum .BeforePerMinute 2}}</td><td class="ra">{{ptNum .AfterPerMinute 2}}</td></tr>{{end}}
+    </tbody></table>
+  </div>{{end}}
+  {{if $c.Sections}}<div class="pt-sec">
+    <div class="sp-pane-head"><span class="sp-pane-title">Sections</span><span class="sp-pane-sub">first visit of each checkpoint</span></div>
+    <table class="pt-table"><thead><tr><th>Section</th><th class="ra">Duration before</th><th class="ra">Duration after</th><th class="ra">p95 before</th><th class="ra">p95 after</th><th class="ra">Events before</th><th class="ra">Events after</th></tr></thead><tbody>
+    {{range $c.Sections}}<tr><td>{{.Label}}</td>
+      {{if eq .Missing "before"}}<td class="ra sp-dim">not reached</td>{{else}}<td class="ra">{{ptNum .BeforeDurationS 1}}s</td>{{end}}
+      {{if eq .Missing "after"}}<td class="ra sp-dim">not reached</td>{{else}}<td class="ra">{{ptNum .AfterDurationS 1}}s</td>{{end}}
+      {{if eq .Missing "before"}}<td class="ra sp-dim">not reached</td>{{else}}<td class="ra">{{ptNum .BeforeP95MS 2}}</td>{{end}}
+      {{if eq .Missing "after"}}<td class="ra sp-dim">not reached</td>{{else}}<td class="ra">{{ptNum .AfterP95MS 2}}</td>{{end}}
+      {{if eq .Missing "before"}}<td class="ra sp-dim">not reached</td>{{else}}<td class="ra">{{.BeforeEvents}}</td>{{end}}
+      {{if eq .Missing "after"}}<td class="ra sp-dim">not reached</td>{{else}}<td class="ra">{{.AfterEvents}}</td>{{end}}
+    </tr>{{end}}
+    </tbody></table>
+  </div>{{end}}
+  <div class="pt-cli"><span class="sp-label">Same comparison in a terminal</span><code>{{.CLI}}</code></div>
+</div>{{end}}

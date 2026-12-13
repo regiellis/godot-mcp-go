@@ -527,3 +527,56 @@ func TestComparePayloadDecode(t *testing.T) {
 		t.Errorf("decoded %+v; the percentage must come from diff_percentage", p)
 	}
 }
+
+// A gate whose editor never bound writes its report anyway, with launch's
+// result and the log's errors in it: the failure lands where the next reader of
+// the pipeline looks, not only on stderr.
+func TestWriteFailedGateKeepsTheEvidence(t *testing.T) {
+	root := t.TempDir()
+	errs, _ := splitEngineLog(parseEngineLog(strings.NewReader(launchParseErrorLog)))
+	launched := launchResult{Outcome: endLoadFailed, Stopped: true, Launched: true, PID: 4242, Errors: errs}
+	report := openReport{Phase: "open", Launch: &launched, Failure: "project.godot did not load"}
+	if rc := writeFailedGate(root, "open.json", report, report.Failure); rc != 1 {
+		t.Fatalf("writeFailedGate = %d, want 1", rc)
+	}
+	var back struct {
+		Failure string `json:"failure"`
+		Launch  struct {
+			Outcome string           `json:"outcome"`
+			Stopped bool             `json:"stopped"`
+			Errors  []engineLogEntry `json:"errors"`
+		} `json:"launch"`
+	}
+	b, err := os.ReadFile(upgradeReportPath(root, "open.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(b, &back); err != nil {
+		t.Fatal(err)
+	}
+	if back.Failure == "" || back.Launch.Outcome != "load_failed" || !back.Launch.Stopped || len(back.Launch.Errors) != 2 {
+		t.Errorf("open.json = %s; want the failure, load_failed, stopped and both ERROR lines", b)
+	}
+	if !strings.Contains(back.Launch.Errors[0].Message, "Error parsing") {
+		t.Errorf("first error = %q, want Godot's parse error", back.Launch.Errors[0].Message)
+	}
+}
+
+// fix and verify read open.json's counts as the starting point, so an open.json
+// written by a failed open is refused rather than read as zero findings.
+func TestReadOpenReportRefusesAFailedOpen(t *testing.T) {
+	root := t.TempDir()
+	if _, err := writeUpgradeReport(root, "open.json", openReport{Phase: "open", Failure: "project.godot did not load"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readOpenReport(root); err == nil || !strings.Contains(err.Error(), "project.godot did not load") {
+		t.Errorf("readOpenReport = %v, want a refusal naming the failure", err)
+	}
+	if _, err := writeUpgradeReport(root, "open.json", openReport{Phase: "open", Counts: map[string]int{"tilemap": 2}}); err != nil {
+		t.Fatal(err)
+	}
+	open, err := readOpenReport(root)
+	if err != nil || open.Counts["tilemap"] != 2 {
+		t.Errorf("readOpenReport = %+v, %v; want the counts back", open.Counts, err)
+	}
+}

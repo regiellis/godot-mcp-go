@@ -248,10 +248,14 @@ autoloads are never started, so a test loads and instantiates what it needs.
 It is read-only, so an open editor is fine and nothing about this command
 touches it.
 
-The full engine output goes to <project>/.godot/godot-mcp-test.log.
+The full engine output goes to <project>/.godot/swallowtail-test.log.
 
 Exit 0 when everything passed, 1 when anything failed, 2 when the run could not
-be set up or produced no report.`)
+be set up or produced no report.
+
+The addon's test group keeps this name: swallowtail test run-scenario, test
+assert-node-state, test assert-screen-text, test run-stress-test and test report
+still reach the editor. Each takes --help.`)
 	positional, prc := parseSubPositional(fs, args)
 	if prc >= 0 {
 		return prc

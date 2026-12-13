@@ -1,6 +1,8 @@
 package client
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -132,7 +134,7 @@ func TestUserDataDir(t *testing.T) {
 			cfg:      projectConfig{Name: `Bad:Name*?`},
 			goos:     "windows",
 			dataRoot: `C:\data`,
-			want:     filepath.Join(`C:\data`, "Godot", "app_userdata", "Bad_Name__"),
+			want:     filepath.Join(`C:\data`, "Godot", "app_userdata", "Bad-Name--"),
 		},
 		{
 			name:     "empty name uses unnamed project",
@@ -160,17 +162,68 @@ func TestSafeDirName(t *testing.T) {
 	}{
 		{"Godot MCP Test", false, "Godot MCP Test"},
 		{"  spaced  ", false, "spaced"},
-		{"a/b\\c", false, "a_b_c"},
+		{"a/b\\c", false, "a-b-c"},
 		{"a/b", true, "a/b"},
 		{"a\\b", true, "a/b"},
-		{"climb/../up", true, "climb/_/up"},
-		{`na:me*?"<>|`, false, "na_me______"},
+		{"climb/../up", true, "climb/-/up"},
+		{`na:me*?"<>|`, false, "na-me------"},
+		{"Dr. Moreau", false, "Dr. Moreau"},
+		{"Game 2.0", false, "Game 2.0"},
+		{"Trailing...", false, "Trailing"},
+		{"..", false, "twodots"},
+		{"studio//game", true, "studio/game"},
 	}
 	for _, tt := range tests {
 		got := safeDirName(tt.in, tt.allowPaths)
 		if got != tt.want {
 			t.Errorf("safeDirName(%q, %v) = %q, want %q", tt.in, tt.allowPaths, got, tt.want)
 		}
+	}
+}
+
+// Worktrees of one project share a user-data dir, so the record that matches
+// this project's path must win over the shared file and a sibling's record.
+func TestReadGameDiscoveryInPicksThisCheckout(t *testing.T) {
+	dir := t.TempDir()
+	mine, other := t.TempDir(), t.TempDir()
+	alive := os.Getpid()
+	write := func(name string, port int, project string) {
+		t.Helper()
+		body := fmt.Sprintf(`{"port":%d,"pid":%d,"project_path":%q}`, port, alive, filepath.ToSlash(project)+"/")
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("swallowtail-game_aaaaaaaaaaaa.json", 9201, other)
+	write("swallowtail-game_bbbbbbbbbbbb.json", 9202, mine)
+	write("swallowtail-game.json", 9201, other) // the last game to bind owns the shared name
+
+	got, err := readGameDiscoveryIn(dir, mine)
+	if err != nil || got.Port != 9202 {
+		t.Fatalf("readGameDiscoveryIn = %+v, %v; want port 9202", got, err)
+	}
+
+	// Without a keyed record for this checkout, a live shared record that names
+	// another checkout is refused rather than followed.
+	if err := os.Remove(filepath.Join(dir, "swallowtail-game_bbbbbbbbbbbb.json")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readGameDiscoveryIn(dir, mine); !errors.Is(err, ErrOtherCheckout) {
+		t.Fatalf("shared record from another checkout: err = %v, want ErrOtherCheckout", err)
+	}
+}
+
+// An addon from before the keyed records writes the shared file alone, with no
+// project_path, and that file must keep working.
+func TestReadGameDiscoveryInLegacySharedFile(t *testing.T) {
+	dir := t.TempDir()
+	body := fmt.Sprintf(`{"port":9203,"pid":%d}`, os.Getpid())
+	if err := os.WriteFile(filepath.Join(dir, "swallowtail-game.json"), []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := readGameDiscoveryIn(dir, t.TempDir())
+	if err != nil || got.Port != 9203 {
+		t.Fatalf("readGameDiscoveryIn = %+v, %v; want port 9203", got, err)
 	}
 }
 

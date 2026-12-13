@@ -15,7 +15,7 @@ import (
 	"github.com/bynine/godot-mcp-go/internal/ui"
 )
 
-// upgrade is the 4.3-to-4.7 port pipeline. The spec is the craft doc
+// upgrade is the 4.3-to-4.8 port pipeline. The spec is the craft doc
 // skills/swallowtail/porting-godot-versions.md, section "The upgrade pipeline":
 // five phases, each a gate that does its work, writes a report under
 // <project>/.godot/upgrade/, and stops. Nothing runs the next phase, because
@@ -304,6 +304,20 @@ func readUpgradeReport(root, name string, v any) error {
 		return fmt.Errorf("%s not found; run the phase that writes it first (%w)", filepath.Join(upgradeReportDir, name), err)
 	}
 	return json.Unmarshal(b, v)
+}
+
+// writeFailedGate writes the report of a gate whose Godot never bound, which
+// carries the launch result and the line saying why, then prints that line and
+// the report's path. The report is the evidence, so stderr is never the only
+// place a failure lands. Exit 1, as launch exits on a failed wait.
+func writeFailedGate(root, name string, report any, line string) int {
+	path, werr := writeUpgradeReport(root, name, report)
+	if werr != nil {
+		fmt.Fprintf(os.Stderr, "%s %s\n%s writing the report: %v\n", ui.Err.Fail("error:"), line, ui.Err.Fail("error:"), werr)
+		return 2
+	}
+	fmt.Fprintf(os.Stderr, "%s %s\n  report: %s\n", ui.Err.Fail("error:"), line, path)
+	return 1
 }
 
 // --- the addon session -------------------------------------------------------

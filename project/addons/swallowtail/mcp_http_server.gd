@@ -2,6 +2,7 @@
 extends Node
 
 const Identity = preload("res://addons/swallowtail/identity.gd")
+const JsonWire := preload("res://addons/swallowtail/utils/json_wire.gd")
 
 ## Streamable-HTTP MCP endpoint hosted inside the editor, a sibling transport to
 ## websocket_server.gd that reuses the SAME command router, so every guard
@@ -55,7 +56,7 @@ const LATEST_PROTOCOL := "2025-06-18"
 ## Short, always-present discover-then-drive + spatial-placement steer, surfaced to
 ## the client at initialize (MCP InitializeResult.instructions). The swallowtail skill
 ## carries the detail; this is the durable minimum that rides along without it.
-const INSTRUCTIONS := "This endpoint drives a running Godot editor (4.7+) through the swallowtail addon. " + \
+const INSTRUCTIONS := "This endpoint drives a running Godot editor (4.3+, developed against 4.8) through the swallowtail addon. " + \
 	"Each typed tool is a <group>_<command> method with dots turned to underscores; the generic godot_run tool reaches any method by its dotted name. " + \
 	"Discover before you act. Your training may predate this build, so confirm a class, property, or method against it with engine_search or engine_class_info instead of guessing; engine_commands lists every method. " + \
 	"Placing 3D objects: anchor one piece, read its REAL world bounds back (node_get global_position, or get_aabb via global_transform), then derive neighbours from that. A node's position is LOCAL to its parent, so span objects via global_transform. " + \
@@ -538,7 +539,7 @@ func _json_schema_type(godot_type: String) -> String:
 func _godot_run_tool() -> Dictionary:
 	return {
 		"name": "godot_run",
-		"description": "Run any swallowtail command against the running Godot editor (4.7+) and return its JSON result. " + \
+		"description": "Run any swallowtail command against the running Godot editor (4.3+, developed against 4.8) and return its JSON result. " + \
 			"`method` is \"<group>.<command>\" (e.g. node.add, engine.search) and `params` mirrors that command's parameters, so it reaches EVERY method, including commands without a typed tool and project-local commands. " + \
 			"Discover the live API with method \"engine.search\" {query} or \"engine.class_info\" {class}; \"engine.commands\" {group?} lists this server's own methods. " + \
 			"Editor mutations are undoable; runtime.*/input.*/playtest.* require a scene to be playing (method \"scene.play\").",
@@ -644,7 +645,7 @@ func _cors_preflight_headers() -> Dictionary:
 
 
 func _send_json(peer: StreamPeerTCP, obj: Dictionary, keep_alive: bool, origin: String = "") -> void:
-	_send_http(peer, 200, "OK", "application/json", JSON.stringify(obj).to_utf8_buffer(), keep_alive, origin)
+	_send_http(peer, 200, "OK", "application/json", JsonWire.stringify(obj).to_utf8_buffer(), keep_alive, origin)
 
 
 func _send_status(peer: StreamPeerTCP, code: int, reason: String, keep_alive: bool, origin: String = "", extra: Dictionary = {}) -> void:

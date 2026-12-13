@@ -68,7 +68,7 @@ func CallWithProgress(ctx context.Context, port int, method string, params map[s
 			Method string          `json:"method"`
 			Params json.RawMessage `json:"params"`
 		}
-		if err := wsjson.Read(ctx, conn, &frame); err != nil {
+		if err := protocol.ReadFrame(ctx, conn, &frame); err != nil {
 			return nil, &CallError{Method: method, Stage: "read response", Err: err}
 		}
 		if frame.Method == "godot/progress" && progress != nil {

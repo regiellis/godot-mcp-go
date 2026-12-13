@@ -8,14 +8,14 @@ Add the addon to an existing project, bootstrap a new one, or build from source.
 
 ## Requirements
 
-- **Godot 4.7**, the version this is developed and released against. **4.3 through 4.8** work in beta.
+- **Godot 4.8**, the version this is developed and released against. **4.3 through 4.7** work in beta.
 - **Go 1.26+** to build the CLI, or a prebuilt release binary.
 
-> **4.7 is the target, 4.3 is the floor and it is beta**
+> **4.8 is the target, 4.3 is the floor and it is beta**
 >
 > The addon loads and serves on Godot 4.3 through 4.8. Registration is per group, so an engine that cannot compile a group skips it and lists the file under `unavailable_groups` in `engine.commands` rather than the plugin failing whole. Six APIs newer than 4.3 refuse with the version they need: `scene close` needs 4.5, and below 4.7 every close needs `--discard` because the editor cannot report which tabs hold unsaved work; `csg bake` and the AGX tonemap need 4.4; runtime error capture needs 4.5, below which `runtime errors` answers `capture: "unavailable"` rather than an empty list. The 3.x line is out of scope: run Godot's own `--convert-3to4` first.
 >
-> **Builds this release was run against:** the official **4.3**, **4.4.1**, **4.5.2**, **4.6.3** and **4.7.2** stables and **4.8-dev7**, one headless editor per version against its own copy of the project. Each registered all 337 commands with `unavailable_groups` absent, answered on the game channel, and recorded a playtest session. On 4.8 the addon runs unmodified, and `engine.search` picks up 4.8's `FuzzySearch` automatically. Scene serialization can differ between engine builds. Keep a version-control checkpoint before moving a project to another engine version.
+> **Builds this release was run against:** the official **4.3**, **4.4.1**, **4.5.2**, **4.6.3**, **4.7.2** and **4.8** stables, one headless editor per version against its own copy of the project. Each registered all 338 commands with `unavailable_groups` absent, answered on the game channel, and recorded a playtest session. On 4.8, `engine.search` also matches abbreviations through the engine's `FuzzySearch`, and C# projects need the .NET 10 SDK. Scene serialization can differ between engine builds. Keep a version-control checkpoint before moving a project to another engine version.
 >
 > Moving a project between versions has its own guide: [Porting between Godot versions](https://regiellis.github.io/godot-mcp-go/docs/guides/porting-godot-versions).
 
@@ -43,13 +43,13 @@ Omit `--skill=false` to also install the optional agent skill. The [terminal qui
 
 ## Bootstrap a new project
 
-Starting from nothing? Create a fresh Godot 4.7 project and wire the addon in one command:
+Starting from nothing? Create a fresh Godot 4.8 project and wire the addon in one command:
 
 ```bash
 swallowtail create --path ./mygame --install --enable
 ```
 
-Writes a `project.godot` (config version 5, 4.7 feature tag), an original placeholder `icon.svg`, and a `.gitignore`. It never overwrites an existing `project.godot`.
+Writes a `project.godot` (config version 5, 4.8 feature tag), an original placeholder `icon.svg`, and a `.gitignore`. It also carries the settings Godot 4.8's own New Project dialog writes: `canvas_items` stretch with the `expand` aspect, Jolt for 3D physics, Direct3D 12 on Windows, multi-bounce ambient occlusion, balloon focus navigation, and joypad input ignored while the window is unfocused. It never overwrites an existing `project.godot`.
 
 ## Build the CLI from source
 

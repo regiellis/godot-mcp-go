@@ -131,7 +131,7 @@ func runInstall(args []string) int {
 			fmt.Fprintln(os.Stderr, "  Rename that autoload or point it at the addon's script, or runtime/input commands will not work.")
 		}
 	} else {
-		fmt.Println("Next: open the project in Godot 4.7 and enable Swallowtail in Project Settings > Plugins.")
+		fmt.Println("Next: open the project in Godot 4.8 and enable Swallowtail in Project Settings > Plugins.")
 	}
 	return 0
 }

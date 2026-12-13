@@ -54,20 +54,35 @@ func cliRPCError(err error) {
 		return
 	}
 	if rpc.Code == -32602 {
-		b, _ := json.Marshal(rpc.Data["unknown_params"])
-		var unknown []string
-		_ = json.Unmarshal(b, &unknown)
-		for _, key := range unknown {
-			switch key {
-			case "format", "port", "timeout", "errors", "project", "params_file":
-				fmt.Fprintf(os.Stderr, "--%s is also a CLI flag. Put CLI flags before the group: swallowtail --%s VALUE <group> <command>\n", key, key)
-			}
+		for _, hint := range cliFlagHints(rpc.Data) {
+			fmt.Fprintln(os.Stderr, hint)
 		}
 	}
 	if len(rpc.Data) > 0 {
 		b, _ := json.MarshalIndent(rpc.Data, "", "  ")
 		fmt.Fprintln(os.Stderr, string(b))
 	}
+}
+
+// cliFlagHints names an unknown param that is also a CLI flag, for a top-level
+// refusal only. test.run_scenario refuses an unknown key inside a step with the
+// same unknown_params shape plus a `step` index, and a step key like `timeout`
+// is no misplaced CLI flag, so moving it before the group would not help.
+func cliFlagHints(data map[string]any) []string {
+	if _, nested := data["step"]; nested {
+		return nil
+	}
+	b, _ := json.Marshal(data["unknown_params"])
+	var unknown []string
+	_ = json.Unmarshal(b, &unknown)
+	var out []string
+	for _, key := range unknown {
+		switch key {
+		case "format", "port", "timeout", "errors", "project", "params_file":
+			out = append(out, fmt.Sprintf("--%s is also a CLI flag. Put CLI flags before the group: swallowtail --%s VALUE <group> <command>", key, key))
+		}
+	}
+	return out
 }
 
 func transportFailure(err error) (string, map[string]any) {

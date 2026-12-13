@@ -15,7 +15,7 @@
 10. [Before you ship](#before-you-ship) (lines 162-175)
 <!-- doc-index:end -->
 
-Godot 4.7 is the development target; Godot 4.3 through 4.8 have beta support. Individual commands may require newer APIs. Use a prebuilt release bundle or build with Go 1.26+. No agent or AI service is required. Add `--skill=false` to `install` to skip the optional agent skill.
+Godot 4.8 is the development target; Godot 4.3 through 4.7 have beta support. Individual commands may require newer APIs. Use a prebuilt release bundle or build with Go 1.26+. No agent or AI service is required. Add `--skill=false` to `install` to skip the optional agent skill.
 
 Follow the [terminal quickstart](https://regiellis.github.io/godot-mcp-go/docs/quickstart) for a complete first run.
 
@@ -35,7 +35,7 @@ When the bundle contains `skills/swallowtail-qa`, installation also copies that 
 to `.claude/skills/swallowtail-qa/`. It covers release playtests, GDScript scenarios, frame
 baselines and branded reports. `--skill=false` skips both skills.
 
-Then open the project in Godot 4.7 and you are done. The manual steps below are the alternative if you'd rather copy things yourself.
+Then open the project in Godot 4.8 and you are done. The manual steps below are the alternative if you'd rather copy things yourself.
 
 ## 1. The CLI
 
@@ -146,7 +146,7 @@ The game hosts its own `127.0.0.1`-only server (ports 9200-9215; `SWALLOWTAIL_GA
 
 ## Verify
 
-1. Open your project in Godot 4.7+ (`godot`, or `swallowtail launch` from inside the project, which starts one editor and never a second) and enable the plugin.
+1. Open your project in Godot 4.8 (`godot`, or `swallowtail launch` from inside the project, which starts one editor and never a second) and enable the plugin.
 2. From a terminal **inside the project directory** (so the CLI auto-discovers the port):
    ```sh
    swallowtail project info

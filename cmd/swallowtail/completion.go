@@ -16,7 +16,7 @@ import (
 var localCompletionFlags = map[string][]string{
 	"qa":             {},
 	"automate":       {"--file", "--project", "--port", "--timeout", "--dry-run", "--continue-on-error", "--report", "--junit"},
-	"create":         {"--enable", "--force", "--install", "--name", "--path"},
+	"create":         {"--allow-run", "--enable", "--force", "--install", "--name", "--path", "--template", "--var"},
 	"install":        {"--enable", "--force", "--from", "--project", "--skill", "--skill-from"},
 	"migrate":        {"--project", "--apply", "--rollback", "--from"},
 	"install-assets": {"--dest", "--force", "--from", "--list", "--pack", "--project"},
@@ -30,9 +30,13 @@ var localCompletionFlags = map[string][]string{
 	"export":         {"--debug", "--godot", "--json", "--out", "--pack", "--patch", "--patches", "--preset", "--project", "--timeout"},
 	"upgrade":        {},
 	"playtest":       {},
+	"merge-driver":   {},
+	"template":       {},
 	"status":         {"--all", "--port", "--project"},
+	"watch":          {"--format", "--port", "--project", "--topics"},
 	"doctor":         {"--json", "--project"},
 	"dashboard":      {"--addon-port", "--port", "--project"},
+	"studio":         {"--addon-port", "--port", "--project"},
 	"help":           {}, "version": {}, "completion": {},
 }
 
@@ -44,6 +48,17 @@ var upgradeCompletionFlags = map[string][]string{
 	"verify":    {"--frames", "--godot", "--json", "--project", "--scenario", "--threshold", "--timeout"},
 }
 
+var templateCompletionFlags = map[string][]string{
+	"list":  {},
+	"new":   {"--from"},
+	"check": {},
+}
+
+var mergeDriverCompletionFlags = map[string][]string{
+	"install": {"--repo"},
+	"run":     {},
+}
+
 var playtestCompletionFlags = map[string][]string{
 	"report":  {"--format", "--latest", "--out", "--project", "--target-fps"},
 	"compare": {"--format", "--latest", "--out", "--project", "--target-fps"},
@@ -52,8 +67,10 @@ var playtestCompletionFlags = map[string][]string{
 // nestedCompletionFlags holds the local subcommands that take a command word
 // before their flags, keyed by subcommand then word.
 var nestedCompletionFlags = map[string]map[string][]string{
-	"upgrade":  upgradeCompletionFlags,
-	"playtest": playtestCompletionFlags,
+	"upgrade":      upgradeCompletionFlags,
+	"playtest":     playtestCompletionFlags,
+	"merge-driver": mergeDriverCompletionFlags,
+	"template":     templateCompletionFlags,
 }
 
 var qaCompletionFlags = map[string][]string{
@@ -160,11 +177,12 @@ func completionCandidates(words []string, c cliCatalog) []string {
 				all = append(all, qaCompletionFlags[words[1]]...)
 			}
 			all = append(all, "--help")
-		} else if group == "upgrade" {
+		} else if group == "upgrade" || group == "merge-driver" || group == "template" {
+			words2 := nestedCompletionFlags[group]
 			if len(words) == 2 {
-				all = append(all, sortedKeys(upgradeCompletionFlags)...)
+				all = append(all, sortedKeys(words2)...)
 			} else {
-				all = append(all, upgradeCompletionFlags[words[1]]...)
+				all = append(all, words2[words[1]]...)
 			}
 			all = append(all, "--help")
 		} else if group == "playtest" {

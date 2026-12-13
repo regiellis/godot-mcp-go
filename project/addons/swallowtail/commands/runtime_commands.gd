@@ -325,7 +325,7 @@ func get_command_docs() -> Dictionary:
 			],
 		},
 		"runtime.eval": {
-			"description": "Execute ad-hoc GDScript inside the running game. Call emit(value) to return data, because the code runs inside a void function, so a bare `return <value>` is a parse error. Results come back in `output` as an array of strings. Audited. Requires scene.play. (A real script error under a headless editor can freeze the game; recover with scene.stop/play.)",
+			"description": "Execute ad-hoc GDScript inside the running game. Call emit(value) to return data: each call appends one string to `output`, in order. A `return <value>` ends the snippet and its value comes back as the string `returned`, separate from `output`. `await` works: the call waits up to 8 s for the snippet to finish, then answers an error carrying what it emitted so far. Audited. Requires scene.play. (A real script error under a headless editor can freeze the game; recover with scene.stop/play.)",
 			"params": [
 				doc_param("code", "String", true, "GDScript to run in the game process."),
 			],
@@ -363,7 +363,7 @@ func get_command_docs() -> Dictionary:
 		"runtime.replay": {
 			"description": "Replay a recorded --events list into the running game at --speed. Requires scene.play.",
 			"params": [
-				doc_param("events", "Array", true, "Recorded input events (each with a time_ms)."),
+				doc_param("events", "Array", true, "Recorded input events (each with a time_ms). A key event's non-empty keycode must be a known key name, or the replay is refused with -32602 before any event fires."),
 				doc_param("speed", "float", false, "Playback speed multiplier (default 1.0)."),
 			],
 		},

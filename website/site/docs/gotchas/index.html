@@ -2,11 +2,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Live-engine gotchas · Swallowtail</title><meta name="description" content="Things that only surface when you drive a real 4.7 editor and game, and how to work around each.">
+<title>Live-engine gotchas · Swallowtail</title><meta name="description" content="Things that only surface when you drive a real editor and game, and how to work around each.">
 <link rel="icon" type="image/png" href="/godot-mcp-go/brand/swallowtail-butler.png">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Live-engine gotchas · Swallowtail">
-<meta property="og:description" content="Things that only surface when you drive a real 4.7 editor and game, and how to work around each.">
+<meta property="og:description" content="Things that only surface when you drive a real editor and game, and how to work around each.">
 <meta property="og:image" content="https://regiellis.github.io/godot-mcp-go/brand/swallowtail-og.png">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://regiellis.github.io/godot-mcp-go/brand/swallowtail-og.png">
@@ -110,7 +110,7 @@
 <li data-scope-wv7whodv>
 <a href="/godot-mcp-go/docs/gotchas" class="nav-link active" aria-current="page" data-scope-wv7whodv>Live-engine gotchas</a></li>
 <li data-scope-wv7whodv>
-<a href="/godot-mcp-go/docs/dashboard" class="nav-link" data-scope-wv7whodv>Live dashboard</a></li>
+<a href="/godot-mcp-go/docs/dashboard" class="nav-link" data-scope-wv7whodv>Studio</a></li>
 </ul>
 </div>
 <div class="nav-group" data-scope-wv7whodv>
@@ -258,15 +258,15 @@
 <script defer src="/godot-mcp-go/assets/copy-page.js"></script></div>
 <header class="page-head" data-scope-ccykbmgk>
 <h1 data-scope-ccykbmgk>Live-engine gotchas</h1>
-<p class="page-desc" data-scope-ccykbmgk>Things that only surface when you drive a real 4.7 editor and game, and how to work around each.</p>
+<p class="page-desc" data-scope-ccykbmgk>Things that only surface when you drive a real editor and game, and how to work around each.</p>
 </header>
 <p>Some engine behaviors only show up when you drive a live editor and a running game. Each of these was hit in practice; knowing them up front saves a confusing “why did nothing happen” loop.</p>
 <h2 id="discovery-not-memory">Discovery, not memory<a class="heading-anchor" aria-hidden="true" tabindex="-1" data-search-ignore="all" href="#discovery-not-memory">#</a></h2>
-<p>Training memory is confidently wrong about specific 4.7 APIs. Lead with <code>engine search</code> and <code>engine class-info</code> on the running build, every time.</p>
+<p>Training memory is confidently wrong about specific Godot APIs. Lead with <code>engine search</code> and <code>engine class-info</code> on the running build, every time.</p>
 <aside class="callout" data-type="note" role="note">
 <span class="callout-mascot" aria-hidden="true"><img src="/godot-mcp-go/brand/callouts/note.webp" width="152" height="152" alt="" loading="lazy" decoding="async"></span><div class="callout-body">
 <div class="callout-kind">note</div>
-<p>Examples that memory gets wrong and introspection catches: only <code>VoxelGI</code> exposes a script <code>bake()</code> in 4.7 (LightmapGI and OccluderInstance3D are toolbar-only). <code>VoxelGI</code> has <code>get_probe_data()</code>, not a <code>probe_data</code> property. <code>surface_get_primitive_type</code> is ArrayMesh-only, so a primitive mesh must be converted first.</p>
+<p>Examples that memory gets wrong and introspection catches: only <code>VoxelGI</code> exposes a script <code>bake()</code> as of 4.8 (LightmapGI and OccluderInstance3D are toolbar-only). <code>VoxelGI</code> has <code>get_probe_data()</code>, not a <code>probe_data</code> property. <code>surface_get_primitive_type</code> is ArrayMesh-only, so a primitive mesh must be converted first.</p>
 </div>
 </aside>
 <h2 id="editor-time-surprises">Editor-time surprises<a class="heading-anchor" aria-hidden="true" tabindex="-1" data-search-ignore="all" href="#editor-time-surprises">#</a></h2>
@@ -313,7 +313,7 @@
 </ul>
 </article>
 <nav class="pager" aria-label="Pagination" data-scope-ccykbmgk>
-<a class="pager-link prev" href="/godot-mcp-go/docs/csharp" data-scope-ccykbmgk><span class="pager-dir" data-scope-ccykbmgk>Previous</span><span class="pager-label" data-scope-ccykbmgk>C# projects</span></a><a class="pager-link next" href="/godot-mcp-go/docs/dashboard" data-scope-ccykbmgk><span class="pager-dir" data-scope-ccykbmgk>Next <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span><span class="pager-label" data-scope-ccykbmgk>Live dashboard</span></a></nav>
+<a class="pager-link prev" href="/godot-mcp-go/docs/csharp" data-scope-ccykbmgk><span class="pager-dir" data-scope-ccykbmgk>Previous</span><span class="pager-label" data-scope-ccykbmgk>C# projects</span></a><a class="pager-link next" href="/godot-mcp-go/docs/dashboard" data-scope-ccykbmgk><span class="pager-dir" data-scope-ccykbmgk>Next <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span><span class="pager-label" data-scope-ccykbmgk>Studio</span></a></nav>
 <footer class="site-foot" data-scope-ccykbmgk>Built with the help of <code data-scope-ccykbmgk>swallowtail</code>. MIT licensed.</footer>
 </main>
 <aside class="toc" aria-label="On this page" aria-hidden="false" data-scope-p33bl5ka>

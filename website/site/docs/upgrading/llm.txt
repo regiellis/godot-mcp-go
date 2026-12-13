@@ -28,14 +28,14 @@ A whole port reads like this:
 swallowtail install --project . --enable
 git commit -am "chore: install swallowtail addon"
 
-swallowtail upgrade preflight --old-godot /path/to/godot-4.4 --godot /path/to/godot-4.7
+swallowtail upgrade preflight --old-godot /path/to/godot-4.4 --godot /path/to/godot-4.8
 swallowtail upgrade baseline  --old-godot /path/to/godot-4.4 --scenario drive.json
-swallowtail upgrade open      --godot /path/to/godot-4.7
+swallowtail upgrade open      --godot /path/to/godot-4.8
 
 swallowtail upgrade fix --category tilemap --dry-run
-swallowtail upgrade fix --category tilemap --godot /path/to/godot-4.7
+swallowtail upgrade fix --category tilemap --godot /path/to/godot-4.8
 
-swallowtail upgrade verify --godot /path/to/godot-4.7
+swallowtail upgrade verify --godot /path/to/godot-4.8
 ```
 
 ## What a harvest reads
@@ -57,7 +57,7 @@ So the harvest reads seven sources, and every finding in a report names the sour
 Launching the editor is the step that starts rewriting the project, so everything readable only beforehand is read first: the feature tag and config version, each `.gdextension` and whether it has a build for this machine, `TileMap` nodes still in scenes, the GDScript patterns the supported range broke, scripts and shaders with no `.uid` sidecar, and every `ext_resource` path that no longer resolves.
 
 ```bash
-swallowtail upgrade preflight --old-godot /path/to/godot-4.4 --godot /path/to/godot-4.7
+swallowtail upgrade preflight --old-godot /path/to/godot-4.4 --godot /path/to/godot-4.8
 ```
 
 
@@ -89,12 +89,24 @@ swallowtail upgrade baseline --old-godot /path/to/godot-4.4 --scenario drive.jso
 
 The drive runs the game standalone over its own direct channel, which needs the `swallowtail/runtime/direct_server` project setting and a debug build. Every value an `assert` step reads is recorded rather than judged, because the recorded number is what the delta table diffs later. Without `--scenario` the phase records `--frames` frames with `--write-movie` at a fixed 60 fps and quits, which gives a frame sequence to compare plus the run log's own error lines.
 
+**The drive file is baseline's own format, not `test run-scenario`'s.** It borrows run-scenario's step types and the keys the game's direct channel can replay, refuses the ones it cannot, and adds what a measurement needs. A file is a JSON array of steps, or `{"steps": [...]}`:
+
+| Step | Keys | Beyond run-scenario | Refused run-scenario keys |
+| --- | --- | --- | --- |
+| `wait` | `seconds` (0.5 when absent) | | `node_path`, `timeout`, `poll_frames` |
+| `input` | `action`, `pressed`, `strength`, `auto_release`; or `keycode`, `pressed`, `auto_release` | `auto_release` with `keycode` | `shift`, `ctrl`, `alt`, `frame_delay`, `consume_timeout` |
+| `assert` | `node_path`, one of `property` or `properties`, `expected`, `operator` | `properties` | `text`, `partial` |
+| `measure` | `node_path`, one of `property` or `properties` | the whole step | |
+| `screenshot` | none | | `save_path`, `half_resolution` |
+
+An `assert` step accepts `expected` and `operator` and ignores them; `measure` records the same value without an assertion's keys. Each screenshot is named after its step index (`shot05.png`), which is how `verify` pairs its frames with the baseline's. Any other key or type is refused before anything launches, with the step index, the key, a did-you-mean where one is close, and the keys that step takes. So the drive above, which reads two properties in one step, is refused by `test run-scenario`; a step list that keeps to the keys both take runs on both.
+
 **Run the whole baseline twice and keep both sets.** The spread between two runs of the same build is the comparison threshold. Nothing in a real game replays bit-identically, and a threshold picked by intuition points the wrong way as often as the right one.
 
 ## Opening in the new editor
 
 ```bash
-swallowtail upgrade open --godot /path/to/godot-4.7
+swallowtail upgrade open --godot /path/to/godot-4.8
 ```
 
 `open` refuses on a dirty tree, tags the tree as it stands, branches, and launches exactly one headless editor. It then waits for the reimport to settle with successive reloads until the error count comes back the same twice, because a scan in progress reports failures that resolve themselves. After that it reads every source above, opens and validates and resaves each scene, diffs the result, and prints the to-do table bucketed by category with a file count behind each.
@@ -107,7 +119,7 @@ A migration error list is repetitive. One renamed method appears in thirty scrip
 
 ```bash
 swallowtail upgrade fix --category export_file --dry-run
-swallowtail upgrade fix --category export_file --godot /path/to/godot-4.7
+swallowtail upgrade fix --category export_file --godot /path/to/godot-4.8
 ```
 
 Report-only is what the editor already gives you, so each category runs as one loop: capture a scene checkpoint and a git tag, apply through the tool's own commands, then prove it with a reload, the tree-wide compile, the error panel, and the drive when `--godot` names a binary to run it under. The category's count has to reach zero and neither tree-wide number may get worse. If either fails, the checkpoint is restored, the files are checked back out, and the report says why with the debugger's stack attached. A category that passes lands as one commit.
@@ -130,12 +142,12 @@ The mechanical categories:
 | `uid` | rescans so the editor writes any missing `.uid` sidecar |
 | `renames` | the rename table, for entries carrying a mechanical rewrite |
 
-Everything else a harvest found is a report for you to act on, and `fix` says so rather than guessing. The rename table currently ships report-only: every symbol the 4.3-to-4.7 range changed either drops an argument or has no replacement, and neither is a text substitution.
+Everything else a harvest found is a report for you to act on, and `fix` says so rather than guessing. The rename table currently ships report-only: every symbol the 4.3-to-4.8 range changed either drops an argument or has no replacement, and neither is a text substitution.
 
 ## Verifying against the baseline
 
 ```bash
-swallowtail upgrade verify --godot /path/to/godot-4.7
+swallowtail upgrade verify --godot /path/to/godot-4.8
 ```
 
 `verify` replays the identical drive under the new binary, compares every recorded number and every captured frame against the baseline, and runs the harvest again so the result reads as a delta against what `open` found. Read the changed-pixel percentage against the spread between the two baseline runs, never against a number picked in advance.
@@ -146,7 +158,7 @@ Its last step puts the warning settings back the way `preflight` found them, so 
 
 The newer editor resaves a `.tscn` or `.tres` whenever it touches one, so the diff grows on its own while the port runs. Two consequences worth planning for:
 
-- **The scene text format itself changed**. Godot 4.7 writes a `unique_id` attribute on every node and drops `load_steps` from the `[gd_scene]` header, so a scene the editor merely opened comes back changed. Read that as format, not as damage. The resave diff already separates the two: only a property that never comes back counts as a drop.
+- **The scene text format itself changed**. Godot 4.7 and later write a `unique_id` attribute on every node and drop `load_steps` from the `[gd_scene]` header, so a scene the editor merely opened comes back changed. Read that as format, not as damage. The resave diff already separates the two: only a property that never comes back counts as a drop.
 - **Keep feature work out of the port branch**. A bisect over a mixed commit cannot separate "the port broke this" from "the feature broke this".
 
 The full breakdown, including the hand-run commands behind every phase and what actually breaks per minor release, is in the [Porting between Godot versions](https://regiellis.github.io/godot-mcp-go/docs/guides/porting-godot-versions) guide.

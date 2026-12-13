@@ -442,7 +442,7 @@ func _zoo(params: Dictionary) -> Dictionary:
 			continue
 		var instance: Node = null
 		if res is PackedScene:
-			instance = (res as PackedScene).instantiate()
+			instance = (res as PackedScene).instantiate(PackedScene.GEN_EDIT_STATE_INSTANCE)
 		elif res is Mesh:
 			instance = MeshInstance3D.new()
 			(instance as MeshInstance3D).mesh = res

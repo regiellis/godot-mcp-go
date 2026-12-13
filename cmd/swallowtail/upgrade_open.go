@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bynine/godot-mcp-go/internal/client"
 	"github.com/bynine/godot-mcp-go/internal/ui"
 )
 
@@ -41,6 +40,25 @@ type openReport struct {
 	Counts        map[string]int            `json:"counts"`
 	Files         map[string]map[string]int `json:"files_by_category"`
 	Findings      []upgradeFinding          `json:"findings"`
+	// Launch is how the editor came up, or failed to: launch's own result, the
+	// launch log's ERROR lines included. Failure is set only when the editor
+	// never bound, and fix and verify refuse a report that carries it.
+	Launch  *launchResult `json:"launch,omitempty"`
+	Failure string        `json:"failure,omitempty"`
+}
+
+// readOpenReport loads open.json for fix and verify, refusing one written by an
+// open whose editor never bound: its counts describe nothing.
+func readOpenReport(root string) (openReport, error) {
+	var open openReport
+	if err := readUpgradeReport(root, "open.json", &open); err != nil {
+		return open, err
+	}
+	if open.Failure != "" {
+		return open, fmt.Errorf("%s records an open that failed (%s); fix what it names and run upgrade open again",
+			filepath.ToSlash(filepath.Join(upgradeReportDir, "open.json")), open.Failure)
+	}
+	return open, nil
 }
 
 // runUpgradeOpen tags, branches, opens the project in the new editor, and
@@ -56,7 +74,10 @@ func runUpgradeOpen(args []string) int {
 		`Refuses on a dirty tree, tags the tree as it stands, branches, then launches
 exactly one headless editor and waits for the reimport to settle: successive
 editor reloads until the error count comes back the same twice, because a scan
-in progress reports failures that resolve themselves.
+in progress reports failures that resolve themselves. The editor comes up under
+launch's policy: if the launch log shows project.godot failed to load, open
+stops the editor it started, records the log's errors in open.json, and exits 1;
+a timeout leaves a slow import running.
 
 Then it reads all seven sources and buckets what they found by category. It
 opens, validates and saves every scene, which is the deliberate resave pass, and
@@ -121,23 +142,20 @@ Writes `+"`"+upgradeReportDir+"/open.json`"+` and prints the to-do table.`)
 		return 2
 	}
 
-	// Exactly one editor. The verdict decides; a running one is never stacked.
-	st := client.Diagnose(root, 0)
-	action, reason := decideLaunch(st)
-	fmt.Fprintln(os.Stderr, ui.Err.Dim(reason))
-	if action == actionSpawn {
-		if _, serr := spawnGodot(bin, root, report.LaunchLog, editorArgs(root, true)); serr != nil {
-			fmt.Fprintf(os.Stderr, "%s could not launch %s: %v\n", ui.Err.Fail("error:"), bin, serr)
-			return 2
-		}
+	// Exactly one editor, under launch's own policy: the verdict decides, a
+	// running one is never stacked, and a project.godot the editor cannot load
+	// ends the wait at once and stops the editor, with the evidence in open.json.
+	launched, why, lerr := bringUpEditor(root, bin, report.LaunchLog, *timeout)
+	if lerr != nil {
+		fmt.Fprintf(os.Stderr, "%s %v\n", ui.Err.Fail("error:"), lerr)
+		return 2
 	}
-	final := waitForEditor(root, *timeout)
-	if final.Verdict != client.VerdictRunning {
-		fmt.Fprintf(os.Stderr, "%s the editor did not come up within %s (verdict %s); see %s\n",
-			ui.Err.Fail("error:"), *timeout, final.Verdict, report.LaunchLog)
-		return 1
+	report.Launch = &launched
+	if launched.Outcome != endRunning {
+		report.Failure = why
+		return writeFailedGate(root, "open.json", report, why)
 	}
-	report.EditorPort = final.Port
+	report.EditorPort = launched.Port
 
 	sess, serr := newAddonSession(root)
 	if serr != nil {

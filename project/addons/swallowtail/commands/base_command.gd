@@ -212,13 +212,33 @@ func get_game_user_dir() -> String:
 	var disk_name = cfg.get_value("application", "config/name", "")
 	if typeof(disk_name) != TYPE_STRING or (disk_name as String).is_empty():
 		return cached
-	var sanitized := (disk_name as String).xml_unescape().validate_filename().replace(".", "_")
+	var sanitized: String = preload("res://addons/swallowtail/identity.gd").safe_dir_name(disk_name)
 	if sanitized.is_empty():
 		return cached
 	var game_dir := cached.get_base_dir().path_join(sanitized)
 	if not DirAccess.dir_exists_absolute(game_dir):
 		DirAccess.make_dir_recursive_absolute(game_dir)
 	return game_dir
+
+
+## ResourceSaver.save for every command that writes a resource file. New
+## sub-resources and external references get random ids first, because 4.4+ seeds
+## the generated ids from the save path and two branches editing one file would
+## otherwise generate the same ones (services/resource_ids.gd). The preload is
+## inline so no project-local command's own name collides.
+func save_resource(res: Resource, path: String, flags: int = 0) -> Error:
+	var ids := preload("res://addons/swallowtail/services/resource_ids.gd")
+	if bool(preload("res://addons/swallowtail/identity.gd").setting(ids.SETTING, true)):
+		ids.stamp_file(res, path)
+	return ResourceSaver.save(res, path, flags)
+
+
+## Absolute path of one game IPC file (`mcp_game_request`, `mcp_game_response`,
+## `mcp_input_commands`), keyed to this checkout so two worktrees of one project
+## never answer each other's requests (identity.gd ipc_suffix). The preload is
+## inline rather than a constant so no project-local command's own name collides.
+func game_ipc_path(file_name: String) -> String:
+	return get_game_user_dir() + "/" + file_name + preload("res://addons/swallowtail/identity.gd").ipc_suffix()
 
 
 ## Precondition for every editor->game file-IPC call: the launched game reads
@@ -335,12 +355,73 @@ func game_timeout_error(timeout_sec: float) -> Dictionary:
 		{"suggestion": "Ensure the game is running with the MCPGameInspector autoload active"})
 
 
+## The file hop is one request file and one response file, so it carries one
+## request at a time. Two at once used to lose a reply: both pollers watch the
+## same response file, and the one that read the other's answer dropped it as
+## stale, so the second caller timed out and was told to check its autoload.
+## Calls now queue for the hop. One still waiting after GAME_HOP_QUEUE_SEC gets
+## -32009 naming the command that holds it, which beats a silent wait on a
+## 150 s await_signal. The 20 s cap keeps queue wait plus a default 5 s command
+## inside the CLI's default 30 s deadline.
+const GAME_HOP_QUEUE_SEC := 20.0
+## Slack past the holder's own timeout before a hold counts as abandoned. A
+## script error inside the held call skips its release, and without the expiry
+## that would lock the hop until the editor restarted.
+const GAME_HOP_STALE_SLACK_SEC := 10.0
+## Shared by every group (all extend this script). Empty while the hop is free,
+## else {token, command, since_msec, until_msec, timeout_sec}.
+static var _game_hop: Dictionary = {}
+
+
+## Wait for the game hop and take it. Returns [token, {}] on success, or
+## ["", error] when the queue wait ran out.
+func acquire_game_hop(command: String, timeout_sec: float) -> Array:
+	var start := Time.get_ticks_msec()
+	var deadline := start + int(GAME_HOP_QUEUE_SEC * 1000.0)
+	while not _game_hop.is_empty() and Time.get_ticks_msec() < int(_game_hop["until_msec"]):
+		if Time.get_ticks_msec() >= deadline:
+			var now := Time.get_ticks_msec()
+			return ["", error(-32009, "Game channel busy: %s has held it for %.1fs" % [
+				_game_hop["command"], (now - int(_game_hop["since_msec"])) / 1000.0], {
+				"busy_with": _game_hop["command"],
+				"held_ms": now - int(_game_hop["since_msec"]),
+				"holder_timeout_sec": _game_hop["timeout_sec"],
+				"queued_ms": now - start,
+				"suggestion": "The editor-to-game channel carries one request at a time. Retry after the other call returns, or run each agent against its own editor and game.",
+			})]
+		await get_tree().create_timer(0.05).timeout
+	var token := next_game_request_id()
+	var now_msec := Time.get_ticks_msec()
+	_game_hop = {
+		"token": token, "command": command, "since_msec": now_msec, "timeout_sec": timeout_sec,
+		"until_msec": now_msec + int((timeout_sec + GAME_HOP_STALE_SLACK_SEC) * 1000.0),
+	}
+	return [token, {}]
+
+
+## Release the hop if this caller still holds it (an expired hold may have been
+## taken over, and the new holder's claim must survive the old one's release).
+func release_game_hop(token: String) -> void:
+	if not _game_hop.is_empty() and str(_game_hop["token"]) == token:
+		_game_hop = {}
+
+
 ## Send one command to the running game's MCPGameInspector over the file IPC and
 ## return its answer as a success()/error() envelope. The whole editor half of the
-## game hop: playing check, on-disk autoload check, request id, tolerant read,
-## stale-reply drop, and the break-aware timeout. runtime.* and playtest.* both go
-## through here, so a fix to the hop lands on every group that crosses it.
+## game hop: the one-at-a-time queue, playing check, on-disk autoload check,
+## request id, tolerant read, stale-reply drop, and the break-aware timeout.
+## runtime.*, playtest.* and test.* all go through here, so a fix to the hop
+## lands on every group that crosses it.
 func send_game_command(command: String, params: Dictionary, timeout_sec: float = 5.0) -> Dictionary:
+	var held: Array = await acquire_game_hop(command, timeout_sec)
+	if not (held[1] as Dictionary).is_empty():
+		return held[1]
+	var result: Dictionary = await _send_game_command_held(command, params, timeout_sec)
+	release_game_hop(str(held[0]))
+	return result
+
+
+func _send_game_command_held(command: String, params: Dictionary, timeout_sec: float) -> Dictionary:
 	if not EditorInterface.is_playing_scene():
 		return error(-32000, "No scene is currently playing", {"suggestion": "Use scene.play first"})
 	# Answer in microseconds from the on-disk project.godot rather than spending the
@@ -349,9 +430,8 @@ func send_game_command(command: String, params: Dictionary, timeout_sec: float =
 	if not no_autoload.is_empty():
 		return no_autoload
 
-	var user_dir := get_game_user_dir()
-	var request_path := user_dir + "/mcp_game_request"
-	var response_path := user_dir + "/mcp_game_response"
+	var request_path := game_ipc_path("mcp_game_request")
+	var response_path := game_ipc_path("mcp_game_response")
 
 	if FileAccess.file_exists(response_path):
 		DirAccess.remove_absolute(response_path)
@@ -650,24 +730,91 @@ func find_descendants_of_type(root: Node, klass: String) -> Array:
 	return out
 
 
-## World-space AABB of `node`: union of its own and descendants' VisualInstance3D
-## AABBs, each transformed to global via all 8 corners (correct under rotation, so
-## do NOT use `global_transform * get_aabb()`, which only moves the origin).
+## World-space AABB of `node`: union of its own and descendants' measurable
+## geometry, each local box transformed to global via all 8 corners (correct under
+## rotation, so do NOT use `global_transform * get_aabb()`, which only moves the
+## origin). Measurable means a VisualInstance3D's `get_aabb()` or a GridMap's used
+## cells (`gridmap_local_aabb`): a GridMap is a Node3D, not a VisualInstance3D, so
+## without the second branch a whole GridMap room read as no geometry at all.
 ## Returns {has: bool, aabb: AABB}.
 func world_aabb(node: Node) -> Dictionary:
 	var has := false
 	var acc := AABB()
 	for n: Node in walk_tree(node):
+		var local := AABB()
 		if n is VisualInstance3D:
-			var vi := n as VisualInstance3D
-			var local := vi.get_aabb()
-			var gt := vi.global_transform
-			var wa := AABB(gt * local.get_endpoint(0), Vector3.ZERO)
-			for i in range(1, 8):
-				wa = wa.expand(gt * local.get_endpoint(i))
-			acc = wa if not has else acc.merge(wa)
-			has = true
+			local = (n as VisualInstance3D).get_aabb()
+		elif n.is_class("GridMap"):
+			var g := gridmap_local_aabb(n as Node3D)
+			if not g["has"]:
+				continue
+			local = g["aabb"]
+		else:
+			continue
+		var gt: Transform3D = (n as Node3D).global_transform
+		var wa := AABB(gt * local.get_endpoint(0), Vector3.ZERO)
+		for i in range(1, 8):
+			wa = wa.expand(gt * local.get_endpoint(i))
+		acc = wa if not has else acc.merge(wa)
+		has = true
 	return {"has": has, "aabb": acc}
+
+
+## A GridMap's geometry in its OWN space: the union of every used cell's item mesh
+## AABB, placed the way the engine places it (`grid_map.cpp` octant update: the
+## cell's orthogonal basis scaled by `cell_scale`, at `map_to_local(cell)`, times
+## the item's mesh transform). The box per (item, orientation) is cached, so a
+## large map costs one offset per cell. Returns {has, aabb, cells, reason}, where
+## `reason` says why nothing was measurable: `no_mesh_library`, `no_used_cells`, or
+## `no_item_meshes` (cells whose items carry no mesh in the library).
+## GridMap lives in an engine module that a custom build can compile out, and
+## every command group loads this file, so `gm` is untyped and nothing here
+## names the GridMap class: a build without it must lose GridMap measuring, not
+## the whole addon.
+func gridmap_local_aabb(gm) -> Dictionary:
+	var out := {"has": false, "aabb": AABB(), "cells": 0, "reason": ""}
+	var lib: MeshLibrary = gm.get("mesh_library")
+	if lib == null:
+		out["reason"] = "no_mesh_library"
+		return out
+	var cells: Array = gm.get_used_cells()
+	out["cells"] = cells.size()
+	if cells.is_empty():
+		out["reason"] = "no_used_cells"
+		return out
+	var s: float = gm.get("cell_scale")
+	var known := lib.get_item_list() # the engine skips a cell whose item is not in the library
+	var boxes := {} # "item:orientation" -> AABB in cell space, or null (no mesh)
+	var has := false
+	var acc := AABB()
+	for cell: Vector3i in cells:
+		var item: int = gm.get_cell_item(cell)
+		var key := "%d:%d" % [item, gm.get_cell_item_orientation(cell)]
+		if not boxes.has(key):
+			var mesh: Mesh = lib.get_item_mesh(item) if known.has(item) else null
+			if mesh == null:
+				boxes[key] = null
+			else:
+				var cell_basis: Basis = gm.get_cell_item_basis(cell)
+				var xf := Transform3D(cell_basis.scaled(Vector3(s, s, s)), Vector3.ZERO) \
+					* lib.get_item_mesh_transform(item)
+				var m := mesh.get_aabb()
+				var b := AABB(xf * m.get_endpoint(0), Vector3.ZERO)
+				for i in range(1, 8):
+					b = b.expand(xf * m.get_endpoint(i))
+				boxes[key] = b
+		if boxes[key] == null:
+			continue
+		var cb: AABB = boxes[key]
+		var cell_pos: Vector3 = gm.map_to_local(cell)
+		cb.position += cell_pos
+		acc = cb if not has else acc.merge(cb)
+		has = true
+	out["has"] = has
+	out["aabb"] = acc
+	if not has:
+		out["reason"] = "no_item_meshes"
+	return out
 
 
 ## The edited scene's edit-time physics space (for raycasts against CSG

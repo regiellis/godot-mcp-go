@@ -26,7 +26,7 @@ import (
 // cliVersion is reported to MCP clients in the initialize handshake. Keep it in
 // step with the addon's plugin.cfg version and the CHANGELOG heading at release
 // time; the addon reads its own from plugin.cfg, so this is the only literal.
-const cliVersion = "1.2.0"
+const cliVersion = "1.3.0"
 
 func main() {
 	if strings.EqualFold(strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe"), "godot-mcp") && ui.IsTerminal(os.Stdout) && ui.IsTerminal(os.Stderr) {
@@ -93,6 +93,7 @@ func main() {
 		"configure":      runConfigure,
 		"serve":          runServe,
 		"dashboard":      runDashboard,
+		"studio":         runDashboard,
 		"launch":         runLaunch,
 		"run":            runRun,
 		"import":         runImport,
@@ -101,10 +102,13 @@ func main() {
 		"export":         runExport,
 		"upgrade":        runUpgrade,
 		"status":         runStatus,
+		"watch":          runWatch,
 		"doctor":         runDoctor,
 		"automate":       runAutomate,
 		"qa":             runQA,
 		"playtest":       runPlaytest,
+		"merge-driver":   runMergeDriver,
+		"template":       runTemplate,
 		"version":        runVersion,
 	}
 	if fn, ok := localSubs[args[0]]; ok && !routesToAddon(args[0], args[1:]) {
@@ -744,13 +748,13 @@ func usage() {
 	fmt.Fprintln(w, "  "+tintSlots("swallowtail <subcommand> [flags]", p))
 
 	subs := [][2]string{
-		{"create", "bootstrap a new Godot 4.7 project (--install adds the addon, --enable turns it on)"},
+		{"create", "bootstrap a new Godot 4.8 project (--install adds the addon, --enable turns it on)"},
 		{"install", "copy the addon + agent skill into a project"},
 		{"migrate", "preview, apply, or roll back a legacy addon migration"},
 		{"install-assets", "copy bundled CC0 asset packs into a project (assets/vendor/)"},
 		{"configure", "write an MCP-server config for claude, cursor, vscode, or codex"},
 		{"serve", "MCP over stdio for AI clients"},
-		{"dashboard", "live stats web UI"},
+		{"studio", "local web workspace: stats, scene, runtime, commands (alias: dashboard)"},
 		{"launch", "launch one editor for this project, respecting the discovery verdict (never stacks)"},
 		{"run", "run the game standalone, no editor, and report its direct-server port"},
 		{"import", "import the project's assets headlessly (import info/set/reimport still reach the addon)"},
@@ -759,6 +763,7 @@ func usage() {
 		{"export", "export a preset headlessly (export list-presets/project/info still reach the addon)"},
 		{"upgrade", "port a 4.3+ project to a newer Godot: preflight, baseline, open, fix, verify"},
 		{"status", "editor liveness preflight: running, starting, crashed, or closed (--all lists every live instance)"},
+		{"watch", "print the editor's pushed events (activity, calls, game) as they happen"},
 		{"doctor", "environment preflight: binary, project, addon, port, editor, dotnet"},
 		{"automate", "run a JSON command plan with preflight checks, assertions, and step reports"},
 		{"qa", "release QA runs, GDScript scenarios, frame baselines, and branded PDF reports"},

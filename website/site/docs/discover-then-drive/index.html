@@ -2,11 +2,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Discover, then drive · Swallowtail</title><meta name="description" content="Ground on the live 4.7 API with the engine group, then act through typed or generic commands.">
+<title>Discover, then drive · Swallowtail</title><meta name="description" content="Ground on the live API with the engine group, then act through typed or generic commands.">
 <link rel="icon" type="image/png" href="/godot-mcp-go/brand/swallowtail-butler.png">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Discover, then drive · Swallowtail">
-<meta property="og:description" content="Ground on the live 4.7 API with the engine group, then act through typed or generic commands.">
+<meta property="og:description" content="Ground on the live API with the engine group, then act through typed or generic commands.">
 <meta property="og:image" content="https://regiellis.github.io/godot-mcp-go/brand/swallowtail-og.png">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://regiellis.github.io/godot-mcp-go/brand/swallowtail-og.png">
@@ -110,7 +110,7 @@
 <li data-scope-wv7whodv>
 <a href="/godot-mcp-go/docs/gotchas" class="nav-link" data-scope-wv7whodv>Live-engine gotchas</a></li>
 <li data-scope-wv7whodv>
-<a href="/godot-mcp-go/docs/dashboard" class="nav-link" data-scope-wv7whodv>Live dashboard</a></li>
+<a href="/godot-mcp-go/docs/dashboard" class="nav-link" data-scope-wv7whodv>Studio</a></li>
 </ul>
 </div>
 <div class="nav-group" data-scope-wv7whodv>
@@ -258,11 +258,11 @@
 <script defer src="/godot-mcp-go/assets/copy-page.js"></script></div>
 <header class="page-head" data-scope-ccykbmgk>
 <h1 data-scope-ccykbmgk>Discover, then drive</h1>
-<p class="page-desc" data-scope-ccykbmgk>Ground on the live 4.7 API with the engine group, then act through typed or generic commands.</p>
+<p class="page-desc" data-scope-ccykbmgk>Ground on the live API with the engine group, then act through typed or generic commands.</p>
 </header>
 <p>The commands deliberately do not hard-code the engine’s feature list. The design principle is <strong>version-agnostic access, introspection for discovery</strong>.</p>
 <h2 id="introspection-is-the-feature-list">Introspection is the feature list<a class="heading-anchor" aria-hidden="true" tabindex="-1" data-search-ignore="all" href="#introspection-is-the-feature-list">#</a></h2>
-<p><code>node.set</code> / <code>node.get</code> for properties, <code>node.call</code> / <code>runtime.call</code> for methods, their <code>runtime.*</code> twins for the running game, and <code>editor.run_script</code> / <code>runtime.eval</code> for anything that needs several statements: all of them reflect whatever the <em>running</em> binary exposes. Any 4.7 (or later) feature surfaced as a property or a callable is reachable with no per-feature wrapper. The one remaining gap is <em>discovery</em>: an agent may not know a new feature’s name. That is what the <code>engine</code> group closes, by reading <code>ClassDB</code> from the live build.</p>
+<p><code>node.set</code> / <code>node.get</code> for properties, <code>node.call</code> / <code>runtime.call</code> for methods, their <code>runtime.*</code> twins for the running game, and <code>editor.run_script</code> / <code>runtime.eval</code> for anything that needs several statements: all of them reflect whatever the <em>running</em> binary exposes. Any feature surfaced as a property or a callable is reachable with no per-feature wrapper. The one remaining gap is <em>discovery</em>: an agent may not know a new feature’s name. That is what the <code>engine</code> group closes, by reading <code>ClassDB</code> from the live build.</p>
 <div class="expressive-code">
 <link rel="stylesheet" href="/godot-mcp-go/assets/code.css"/>
 <script type="module" src="/godot-mcp-go/assets/code.js"></script><figure class="frame is-terminal"><figcaption class="header"><span class="title"></span><span class="sr-only">Terminal window</span></figcaption><pre data-language="bash"><code><div class="ec-line"><div class="code"><span style="--0:#99A0A6;--1:#616972"># what members match a term, across every class?</span></div></div><div class="ec-line"><div class="code"><span style="--0:#B392F0;--1:#6F42C1">swallowtail</span><span style="--0:#E1E4E8;--1:#24292E"> </span><span style="--0:#9ECBFF;--1:#032F62">engine</span><span style="--0:#E1E4E8;--1:#24292E"> </span><span style="--0:#9ECBFF;--1:#032F62">search</span><span style="--0:#E1E4E8;--1:#24292E"> </span><span style="--0:#79B8FF;--1:#005CC5">--query</span><span style="--0:#E1E4E8;--1:#24292E"> </span><span style="--0:#9ECBFF;--1:#032F62">navigation_layer</span></div></div><div class="ec-line"><div class="code">
@@ -274,11 +274,11 @@
 </div>
 </button></div>
 </figure></div>
-<p><code>engine search</code> matches by substring. On <strong>Godot 4.8+</strong>, a query that matches nothing is retried fuzzily, so a half-remembered abbreviation still lands: <code>linvel</code> reaches <code>RigidBody2D.linear_velocity</code>, <code>glbpos</code> reaches <code>Node3D.global_position</code>. The result’s <code>match_mode</code> reports which pass answered. On 4.7 there is no fuzzy pass, so widen to a real substring instead.</p>
+<p><code>engine search</code> matches by substring. On <strong>Godot 4.8+</strong>, a query that matches nothing is retried fuzzily, so a half-remembered abbreviation still lands: <code>linvel</code> reaches <code>RigidBody2D.linear_velocity</code>, <code>glbpos</code> reaches <code>Node3D.global_position</code>. The result’s <code>match_mode</code> reports which pass answered. On 4.7 and older there is no fuzzy pass, so widen to a real substring instead.</p>
 <aside class="callout" data-type="tip" role="note">
 <span class="callout-mascot" aria-hidden="true"><img src="/godot-mcp-go/brand/callouts/tip.webp" width="152" height="152" alt="" loading="lazy" decoding="async"></span><div class="callout-body">
 <div class="callout-kind">tip</div>
-<p>Lead with <code>engine.search</code> / <code>engine.class_info</code> before authoring. This repeatedly catches silent mistakes that training memory would introduce: for example, only <code>VoxelGI</code> exposes a script <code>bake()</code> in 4.7 (Lightmap and Occluder are toolbar-only), and <code>surface_get_primitive_type</code> is ArrayMesh-only.</p>
+<p>Lead with <code>engine.search</code> / <code>engine.class_info</code> before authoring. This repeatedly catches silent mistakes that training memory would introduce: for example, only <code>VoxelGI</code> exposes a script <code>bake()</code> as of 4.8 (Lightmap and Occluder are toolbar-only), and <code>surface_get_primitive_type</code> is ArrayMesh-only.</p>
 </div>
 </aside>
 <h2 id="read-what-it-means">Read what it means<a class="heading-anchor" aria-hidden="true" tabindex="-1" data-search-ignore="all" href="#read-what-it-means">#</a></h2>
@@ -307,7 +307,7 @@
 <aside class="callout" data-type="note" role="note">
 <span class="callout-mascot" aria-hidden="true"><img src="/godot-mcp-go/brand/callouts/note.webp" width="152" height="152" alt="" loading="lazy" decoding="async"></span><div class="callout-body">
 <div class="callout-kind">note</div>
-<p>When a command returns something surprising, re-check the API with <code>engine search</code> / <code>engine class-info</code> before assuming the write landed. Most “it didn’t work” moments are a property or signature that 4.7 spells differently. See <a href="/godot-mcp-go/docs/gotchas">Live-engine gotchas</a> for the known ones.</p>
+<p>When a command returns something surprising, re-check the API with <code>engine search</code> / <code>engine class-info</code> before assuming the write landed. Most “it didn’t work” moments are a property or signature that the running version spells differently. See <a href="/godot-mcp-go/docs/gotchas">Live-engine gotchas</a> for the known ones.</p>
 </div>
 </aside>
 </article>

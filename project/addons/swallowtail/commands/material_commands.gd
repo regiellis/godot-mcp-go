@@ -71,7 +71,7 @@ func _create(params: Dictionary) -> Dictionary:
 	var warnings := _configure(mat, params)
 
 	var made_dir := ensure_parent_dir(path)
-	var err := ResourceSaver.save(mat, path)
+	var err := save_resource(mat, path)
 	if err != OK:
 		return error_internal("Failed to save material: %s" % error_string(err))
 	notify_fs_changed(path)
@@ -99,7 +99,7 @@ func _set_props(params: Dictionary) -> Dictionary:
 
 	var warnings := _configure(mat, params)
 
-	var err := ResourceSaver.save(mat, path)
+	var err := save_resource(mat, path)
 	if err != OK:
 		return error_internal("Failed to save material: %s" % error_string(err))
 	notify_fs_changed(path)

@@ -2,7 +2,7 @@
 
 Build a visible scene in a fresh project, validate it, and play it from your terminal.
 
-This walkthrough uses the CLI and Godot 4.7.2. No agent or MCP client is required.
+This walkthrough uses the CLI and Godot 4.8. No agent or MCP client is required.
 Install a [release bundle](https://regiellis.github.io/godot-mcp-go/docs/installation), put its CLI on PATH, and make sure
 `godot --version` finds your engine. Keep the bundled addon beside the binary.
 The commands work in PowerShell and Bash. In Git Bash on Windows, put the actual

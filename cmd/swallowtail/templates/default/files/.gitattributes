@@ -1,0 +1,10 @@
+# Normalize line endings for every file git considers text.
+* text=auto eol=lf
+
+# Large binary assets can go through Git LFS: run `git lfs install` once, then
+# uncomment the types this project keeps.
+# *.png filter=lfs diff=lfs merge=lfs -text
+# *.wav filter=lfs diff=lfs merge=lfs -text
+# *.ogg filter=lfs diff=lfs merge=lfs -text
+# *.glb filter=lfs diff=lfs merge=lfs -text
+# *.blend filter=lfs diff=lfs merge=lfs -text

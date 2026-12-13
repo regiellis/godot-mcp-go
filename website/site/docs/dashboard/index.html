@@ -2,11 +2,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Live dashboard · Swallowtail</title><meta name="description" content="Watch activity, inspect failures, and export diagnostics from the Swallowtail dock or web dashboard.">
+<title>Studio · Swallowtail</title><meta name="description" content="A local web workspace for your project: live activity, the scene and its inspector, the running game, every command, the engine API, and playtest reports.">
 <link rel="icon" type="image/png" href="/godot-mcp-go/brand/swallowtail-butler.png">
 <meta property="og:type" content="website">
-<meta property="og:title" content="Live dashboard · Swallowtail">
-<meta property="og:description" content="Watch activity, inspect failures, and export diagnostics from the Swallowtail dock or web dashboard.">
+<meta property="og:title" content="Studio · Swallowtail">
+<meta property="og:description" content="A local web workspace for your project: live activity, the scene and its inspector, the running game, every command, the engine API, and playtest reports.">
 <meta property="og:image" content="https://regiellis.github.io/godot-mcp-go/brand/swallowtail-og.png">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://regiellis.github.io/godot-mcp-go/brand/swallowtail-og.png">
@@ -110,7 +110,7 @@
 <li data-scope-wv7whodv>
 <a href="/godot-mcp-go/docs/gotchas" class="nav-link" data-scope-wv7whodv>Live-engine gotchas</a></li>
 <li data-scope-wv7whodv>
-<a href="/godot-mcp-go/docs/dashboard" class="nav-link active" aria-current="page" data-scope-wv7whodv>Live dashboard</a></li>
+<a href="/godot-mcp-go/docs/dashboard" class="nav-link active" aria-current="page" data-scope-wv7whodv>Studio</a></li>
 </ul>
 </div>
 <div class="nav-group" data-scope-wv7whodv>
@@ -257,21 +257,49 @@
 <button class="cp-btn" type="button" data-copy="human" title="Copy this page as Markdown" data-scope-hqbm3slv><svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg><span class="cp-label" data-scope-hqbm3slv>Copy page</span></button><button class="cp-btn cp-agent" type="button" data-copy="agent" title="Copy a token-friendly version for an AI agent" data-scope-hqbm3slv><svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6z"/><path d="M19 15l.7 1.9L22 18l-2.3.6L19 21l-.7-2.4L16 18l2.3-1.1z"/></svg><span class="cp-label" data-scope-hqbm3slv>Copy for agents</span></button></div>
 <script defer src="/godot-mcp-go/assets/copy-page.js"></script></div>
 <header class="page-head" data-scope-ccykbmgk>
-<h1 data-scope-ccykbmgk>Live dashboard</h1>
-<p class="page-desc" data-scope-ccykbmgk>Watch activity, inspect failures, and export diagnostics from the Swallowtail dock or web dashboard.</p>
+<h1 data-scope-ccykbmgk>Studio</h1>
+<p class="page-desc" data-scope-ccykbmgk>A local web workspace for your project: live activity, the scene and its inspector, the running game, every command, the engine API, and playtest reports.</p>
 </header>
-<p><code>swallowtail dashboard</code> starts a small web UI that shows live activity for <strong>everything</strong> flowing through the addon: the CLI, the <code>serve</code> / MCP path, and any other client. It reports tool calls, error rate, a per-group breakdown, active connections, uptime, and a recent-activity feed.</p>
+<p><code>swallowtail studio</code> serves a web workspace for your project on <code>http://127.0.0.1:8090</code>. It holds one persistent connection to the editor, so it sees what the CLI, MCP clients and you in the editor do, and it can act on the project itself. <code>swallowtail dashboard</code> is the same command under its old name.</p>
 <div class="expressive-code">
 <link rel="stylesheet" href="/godot-mcp-go/assets/code.css">
-<script type="module" src="/godot-mcp-go/assets/code.js"></script><figure class="frame is-terminal"><figcaption class="header"><span class="title"></span><span class="sr-only">Terminal window</span></figcaption><pre data-language="bash"><code><div class="ec-line"><div class="code"><span style="--0:#B392F0;--1:#6F42C1">swallowtail</span><span style="--0:#E1E4E8;--1:#24292E"> </span><span style="--0:#9ECBFF;--1:#032F62">dashboard</span><span style="--0:#E1E4E8;--1:#24292E"> </span><span style="--0:#79B8FF;--1:#005CC5">--port</span><span style="--0:#E1E4E8;--1:#24292E"> </span><span style="--0:#79B8FF;--1:#005CC5">8090</span><span style="--0:#E1E4E8;--1:#24292E">     </span><span style="--0:#99A0A6;--1:#616972"># then open http://127.0.0.1:8090</span></div></div></code></pre><div class="copy">
+<script type="module" src="/godot-mcp-go/assets/code.js"></script><figure class="frame is-terminal"><figcaption class="header"><span class="title"></span><span class="sr-only">Terminal window</span></figcaption><pre data-language="bash"><code><div class="ec-line"><div class="code"><span style="--0:#B392F0;--1:#6F42C1">swallowtail</span><span style="--0:#E1E4E8;--1:#24292E"> </span><span style="--0:#9ECBFF;--1:#032F62">studio</span><span style="--0:#E1E4E8;--1:#24292E">                    </span><span style="--0:#99A0A6;--1:#616972"># then open http://127.0.0.1:8090</span></div></div></code></pre><div class="copy">
 <div aria-live="polite">
 </div>
 <button title="Copy to clipboard" data-copied="Copied!"><div>
 </div>
 </button></div>
 </figure></div>
-<p>The page and its assets are embedded in the binary. No Node, no build step. Run it from inside your project directory (it discovers the addon port like the CLI), or pass <code>--project DIR</code> / <code>--addon-port N</code>.</p>
-<p>It holds a single persistent connection and polls the addon’s <code>stats.snapshot</code>, so it observes activity without competing with the agent for the editor’s main thread.</p>
+<p>Run it from inside your project directory (it discovers the editor like the CLI), or pass <code>--project DIR</code> / <code>--addon-port N</code>; <code>--port</code> changes the page’s port. The page and its assets are embedded in the binary. No Node, no build step.</p>
+<h2 id="tabs">Tabs<a class="heading-anchor" aria-hidden="" tabindex="-1" data-search-ignore="all" href="#tabs">#</a></h2>
+<ul>
+<li>
+<strong>OVERVIEW</strong> and <strong>TIMELINE</strong> show live activity for everything on the wire: tool calls, error rate, a per-group breakdown, connections, uptime, and a filterable feed of recent calls with their parameters and durations. Studio’s own calls appear there too.</li>
+<li>
+<strong>SCENE</strong> shows the edited scene’s tree and an inspector for the selected node. Properties edit in place by type: checkboxes, numbers, text, vector components and colors, with JSON for the rest. Each write is read back, so the field shows what the editor holds, including a value the engine refused or changed. With <strong>FOLLOW EDITOR</strong> on, selecting a node in Studio selects it in the editor and the other way round. OPEN and SAVE switch and save scenes.</li>
+<li>
+<strong>RUNTIME</strong> drives the running game. PLAY starts the main scene, the edited scene or any scene you pick, and STOP saves a playtest that is still recording before it stops the game. You get the game’s live tree, its node properties (edit a value as JSON or a Godot literal such as <code>Vector2(1, 2)</code>), a viewport that refreshes while the game plays, a button per input action that holds the action while you hold the button, an eval console, the game’s error feed and a playtest recorder.</li>
+<li>
+<strong>COMMANDS</strong> lists every addon command by group. Pick one and Studio builds a form from its parameter docs; RUN sends only the fields you filled in and shows the result or the error with its hint. <strong>COPY CLI</strong> gives the exact <code>swallowtail</code> line for the same call. Commands that write files or run code carry a WRITE chip, and anything that deletes asks first. The last 25 runs stay in a history you can re-run.</li>
+<li>
+<strong>API</strong> browses the running editor’s ClassDB: search classes, properties and methods, open a class for its inheritance chain, members, signatures and signals, and read the engine’s documentation for any member. The class link in SCENE opens here.</li>
+<li>
+<strong>PLAYTESTS</strong> lists the sessions recorded with <a href="/godot-mcp-go/docs/playtest-sessions/"><code>playtest start</code></a>, newest first, and shows each as a report with a frame-time strip against your target frame rate. Pick two to compare them; a metric too short to grade reads <code>ungraded</code>.</li>
+</ul>
+<h2 id="security">Security<a class="heading-anchor" aria-hidden="" tabindex="-1" data-search-ignore="all" href="#security">#</a></h2>
+<p>Studio can change your project, so it listens on <code>127.0.0.1</code> only and refuses any request whose <code>Host</code> or <code>Origin</code> names something other than its own loopback address and port. That stops a web page in the same browser, including one that rebinds its own domain to <code>127.0.0.1</code>. Every write also carries a token Studio mints at startup and writes only into the page it serves. Restarting Studio issues a new token, so reload the page after a restart.</p>
+<h2 id="watch-events-from-a-terminal">Watch events from a terminal<a class="heading-anchor" aria-hidden="" tabindex="-1" data-search-ignore="all" href="#watch-events-from-a-terminal">#</a></h2>
+<p>Studio stays live because the editor pushes events: selection changes, scene switches, saves and edits, every routed call, and play state. <code>swallowtail watch</code> prints the same stream.</p>
+<div class="expressive-code">
+<link rel="stylesheet" href="/godot-mcp-go/assets/code.css">
+<script type="module" src="/godot-mcp-go/assets/code.js"></script><figure class="frame is-terminal"><figcaption class="header"><span class="title"></span><span class="sr-only">Terminal window</span></figcaption><pre data-language="bash"><code><div class="ec-line"><div class="code"><span style="--0:#B392F0;--1:#6F42C1">swallowtail</span><span style="--0:#E1E4E8;--1:#24292E"> </span><span style="--0:#9ECBFF;--1:#032F62">watch</span><span style="--0:#E1E4E8;--1:#24292E">                     </span><span style="--0:#99A0A6;--1:#616972"># one short line per event on a terminal</span></div></div><div class="ec-line"><div class="code"><span style="--0:#B392F0;--1:#6F42C1">swallowtail</span><span style="--0:#E1E4E8;--1:#24292E"> </span><span style="--0:#9ECBFF;--1:#032F62">watch</span><span style="--0:#E1E4E8;--1:#24292E"> </span><span style="--0:#79B8FF;--1:#005CC5">--topics</span><span style="--0:#E1E4E8;--1:#24292E"> </span><span style="--0:#9ECBFF;--1:#032F62">activity,game</span><span style="--0:#E1E4E8;--1:#24292E"> </span><span style="--0:#99A0A6;--1:#616972"># piped: one JSON line per event</span></div></div></code></pre><div class="copy">
+<div aria-live="polite">
+</div>
+<button title="Copy to clipboard" data-copied="Copied!"><div>
+</div>
+</button></div>
+</figure></div>
+<p>Ctrl-C ends it. A WebSocket client of your own can subscribe the same way with <code>events.subscribe</code>; see <a href="/godot-mcp-go/docs/building-on-top/">Your own tools and UIs</a> for the wire. Older addons have no pushed events, and Studio falls back to polling them.</p>
 <h2 id="the-in-editor-panel">The in-editor panel<a class="heading-anchor" aria-hidden="" tabindex="-1" data-search-ignore="all" href="#the-in-editor-panel">#</a></h2>
 <p>The <strong>Swallowtail</strong> dock sits on the right by default and moves like any editor dock. Its butler illustrations, speech bubbles, and mulberry accent follow your editor’s light or dark theme. It shows call counts, recent errors, command groups, and a timeline with group and error filters. It reads activity directly inside the editor and pauses refreshes while hidden.</p>
 <p><strong>Setup</strong> shows this project’s connection endpoints and CLI setup guidance. Zero connected peers is normal between CLI calls: each command opens its own connection. Optional HTTP MCP clients do not count as persistent WebSocket peers.</p>
@@ -279,7 +307,7 @@
 <p>You can also click a failed timeline row, or focus it and press Enter, to open its details. In a narrow dock, the timeline gives space to method names and durations; timestamps and group information remain in the row tooltip.</p>
 <p>Requests that were truncated or had common credential fields redacted cannot be copied as runnable plans. Retained request and error details are bounded to 16 KiB each. Error data may include a truncation marker. Redaction covers common credential field names, not arbitrary secrets embedded in scripts or strings; review reports before sharing them.</p>
 <p><strong>Export activity</strong> saves a JSON report wherever you choose. It contains the capture time, project path, engine version, session counters, and up to 50 recent calls. <strong>Reset</strong> clears the session’s counters and recorded activity after confirmation.</p>
-<p>Use whichever fits the moment: the dock while you work in the editor, the web page when you watch a session from outside it. Both read the same counters, so they always agree.</p>
+<p>Use whichever fits the moment: the dock while you work in the editor, Studio when you work from outside it. The dock and Studio’s OVERVIEW read the same counters, so they always agree.</p>
 </article>
 <nav class="pager" aria-label="Pagination" data-scope-ccykbmgk>
 <a class="pager-link prev" href="/godot-mcp-go/docs/gotchas" data-scope-ccykbmgk><span class="pager-dir" data-scope-ccykbmgk>Previous</span><span class="pager-label" data-scope-ccykbmgk>Live-engine gotchas</span></a><a class="pager-link next" href="/godot-mcp-go/docs/commands" data-scope-ccykbmgk><span class="pager-dir" data-scope-ccykbmgk>Next <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span><span class="pager-label" data-scope-ccykbmgk>Command groups</span></a></nav>
@@ -288,6 +316,12 @@
 <aside class="toc" aria-label="On this page" aria-hidden="false" data-scope-p33bl5ka>
 <div class="toc-title" data-scope-p33bl5ka>On this page</div>
 <ul data-scope-p33bl5ka>
+<li class="toc-item depth-2" data-scope-p33bl5ka>
+<a href="#tabs" data-toc="tabs" data-scope-p33bl5ka>Tabs</a></li>
+<li class="toc-item depth-2" data-scope-p33bl5ka>
+<a href="#security" data-toc="security" data-scope-p33bl5ka>Security</a></li>
+<li class="toc-item depth-2" data-scope-p33bl5ka>
+<a href="#watch-events-from-a-terminal" data-toc="watch-events-from-a-terminal" data-scope-p33bl5ka>Watch events from a terminal</a></li>
 <li class="toc-item depth-2" data-scope-p33bl5ka>
 <a href="#the-in-editor-panel" data-toc="the-in-editor-panel" data-scope-p33bl5ka>The in-editor panel</a></li>
 </ul>

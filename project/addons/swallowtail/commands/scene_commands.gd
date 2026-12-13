@@ -2,6 +2,7 @@
 extends "res://addons/swallowtail/commands/base_command.gd"
 
 const NodeUtils := preload("res://addons/swallowtail/utils/node_utils.gd")
+const SceneText := preload("res://addons/swallowtail/utils/scene_text.gd")
 
 
 func get_commands() -> Dictionary:
@@ -73,7 +74,7 @@ func _create(params: Dictionary) -> Dictionary:
 		return error_internal("Failed to pack scene: %s" % error_string(err))
 
 	var made_dir := ensure_parent_dir(path)
-	err = ResourceSaver.save(scene, path)
+	err = save_resource(scene, path)
 	if err != OK:
 		return error_internal("Failed to save scene: %s" % error_string(err))
 
@@ -527,8 +528,35 @@ func _validate_saved_scene(path: String) -> Dictionary:
 								var target := _saved_node_target(anim_root, track_path)
 								if target != "" and not nodes.has(target):
 									issues.append({"type": "missing_animation_track", "node": node_path, "animation": String(anim_name) if lib_name == "" else lib_name + "/" + anim_name, "track": track, "track_path": String(track_path)})
+	issues.append_array(_duplicate_properties(path))
 	return success({"scene_path": path, "source": "disk", "valid": issues.is_empty(), "issue_count": issues.size(), "issues": issues,
-		"note": "Checks saved node paths, classes, animation tracks and external resources without opening the scene. Absolute paths depend on the runtime tree and are not checked; use script.validate for script diagnostics."})
+		"note": "Checks saved node paths, classes, animation tracks, external resources and (in .tscn text) properties set twice in one block, without opening the scene. Absolute paths depend on the runtime tree and are not checked; use script.validate for script diagnostics."})
+
+
+## A property key assigned twice inside one [node] or [sub_resource] block of a
+## text scene. The loader applies both and the later one silently wins, so the
+## loaded SceneState holds one value and nothing else can see the other: only
+## the text can. A keep-both merge produces exactly this. Binary .scn has no
+## such form.
+func _duplicate_properties(path: String) -> Array:
+	var out: Array = []
+	if path.get_extension().to_lower() != "tscn":
+		return out
+	for dup: Dictionary in SceneText.duplicate_properties(FileAccess.get_file_as_string(path)):
+		var issue := {
+			"type": "duplicate_property",
+			"file": path,
+			"section": dup["section"],
+			"property": dup["property"],
+			"lines": dup["lines"],
+			"detail": "this key is assigned %d times in one [%s] block; the loader keeps the last value and drops the others without a word" % [dup["lines"].size(), dup["section"]],
+		}
+		if dup.has("node"):
+			issue["node"] = dup["node"]
+		if dup.has("id"):
+			issue["id"] = dup["id"]
+		out.append(issue)
+	return out
 
 
 func _saved_node_target(base: String, path: NodePath) -> String:
@@ -622,30 +650,14 @@ func _missing_ext_resources(scene_path: String) -> Array:
 	var out: Array = []
 	if scene_path.is_empty() or not FileAccess.file_exists(scene_path):
 		return out
-	var file := FileAccess.open(scene_path, FileAccess.READ)
-	if file == null:
-		return out
-	var re := RegEx.create_from_string('\\[ext_resource[^\\]]*?path="([^"]+)"')
-	var line_no := 0
-	while not file.eof_reached():
-		var line := file.get_line()
-		line_no += 1
-		var m := re.search(line)
-		if m == null:
-			continue
-		var target := m.get_string(1)
-		if not target.begins_with("res://"):
-			continue
-		if FileAccess.file_exists(target) or DirAccess.dir_exists_absolute(target):
-			continue
+	for ref: Dictionary in SceneText.missing_ext_resources(FileAccess.get_file_as_string(scene_path)):
 		out.append({
 			"type": "missing_ext_resource",
 			"file": scene_path,
-			"line": line_no,
-			"path": target,
+			"line": ref["line"],
+			"path": ref["path"],
 			"detail": "the file this scene references no longer exists; a scene with a dead ext_resource fails to load whole",
 		})
-	file.close()
 	return out
 
 
@@ -746,7 +758,7 @@ func get_command_docs() -> Dictionary:
 			],
 		},
 		"scene.validate": {
-			"description": "Validate the active scene, or a saved scene by path without switching tabs or changing unsaved work. Checks node paths, animation tracks, missing classes and external resources. Saved mode inspects serialized state without instantiating nodes; absolute runtime paths and script diagnostics are outside its scope.",
+			"description": "Validate the active scene, or a saved scene by path without switching tabs or changing unsaved work. Checks node paths, animation tracks, missing classes and external resources; saved .tscn mode also reports a property key set twice in one [node] or [sub_resource] block, with the line of each. Saved mode inspects serialized state without instantiating nodes; absolute runtime paths and script diagnostics are outside its scope.",
 			"params": [doc_param("path", "String", false, "Saved .tscn/.scn under res:// to inspect from disk. Omit to validate the active scene including unsaved changes.")],
 		},
 	}

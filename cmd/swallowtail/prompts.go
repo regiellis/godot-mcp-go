@@ -30,7 +30,7 @@ type promptArg struct {
 var prompts = []mcpPrompt{
 	{
 		name:        "discover-then-drive",
-		description: "The core swallowtail playbook: ground on the live 4.7 engine API before acting, and follow the durable editor rules.",
+		description: "The core swallowtail playbook: ground on the live engine API before acting, and follow the durable editor rules.",
 		render:      func(map[string]string) string { return discoverThenDrivePrompt },
 	},
 	{
@@ -109,7 +109,7 @@ func (s *mcpServer) promptsGet(msg rpcMsg) {
 // The four prompt bodies below are distilled from skills/swallowtail/SKILL.md and the
 // root context doc: tight, self-contained instruction blocks, not verbatim dumps.
 
-const discoverThenDrivePrompt = "Drive a running Godot editor (4.7+) through the swallowtail addon with the discover-then-drive loop. " +
+const discoverThenDrivePrompt = "Drive a running Godot editor (4.3+, developed against 4.8) through the swallowtail addon with the discover-then-drive loop. " +
 	"Your training may predate the running engine, so never guess whether a class, property, or method exists. Confirm it against the live build first " +
 	"with engine.search {query} and engine.class_info {class} (class_info defaults to a class's OWN members, where version-new API lives). " +
 	"engine.commands lists this server's own methods with param docs. The live engine is ground truth; when memory and it disagree, it wins.\n\n" +

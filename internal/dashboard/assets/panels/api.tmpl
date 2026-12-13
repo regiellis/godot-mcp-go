@@ -1,0 +1,45 @@
+{{define "panel-api"}}<div class="sp-root api-root" id="api-root">
+  <div class="sp-offline" id="api-offline" hidden>Editor not reachable. The API browser reads the live build: start the editor with <code>swallowtail launch</code></div>
+  <div class="sp-toolbar">
+    <form id="api-search-form" class="api-search" autocomplete="off">
+      <input class="sp-input api-q" id="api-q" type="search" placeholder="Search classes, properties, methods" spellcheck="false" aria-label="Search the engine API">
+      <button class="sp-btn primary" type="submit">Search</button>
+    </form>
+    <button class="sp-btn" id="api-back" type="button" disabled title="Back to the previous class">&#8592; Back</button>
+    <div class="api-trail" id="api-trail"></div>
+    <span class="sp-spacer"></span>
+    <span class="sp-busy" id="api-status"></span>
+  </div>
+  <div class="sp-split three api-split">
+    <div class="sp-pane api-results" id="api-results">
+      <div class="sp-pane-head"><span class="sp-pane-title">Results</span><span class="sp-pane-sub" id="api-results-sub">engine.search</span></div>
+      <div id="api-results-body">
+        <div class="sp-empty">Type a class, property or method name. Matching is by substring, case-insensitive.</div>
+      </div>
+    </div>
+    <div class="sp-pane api-class" id="api-class">
+      <div id="api-class-body">
+        <div class="api-hint">
+          <div class="sp-label">API browser</div>
+          <p>Search the running editor's own ClassDB: every class, property and method this Godot build has, plus the project's global <code>class_name</code> scripts. Click a class to see its members, signatures and signals; click a member for its documentation.</p>
+          <div class="sp-label">Try</div>
+          <div class="api-examples">
+            <button class="sp-btn" type="button" data-example="Label">Label</button>
+            <button class="sp-btn" type="button" data-example="velocity">velocity</button>
+            <button class="sp-btn" type="button" data-example="tween">tween</button>
+            <button class="sp-btn" type="button" data-example="get_node">get_node</button>
+            <button class="sp-btn" type="button" data-example="Camera3D">Camera3D</button>
+          </div>
+          <div class="sp-label">From a terminal</div>
+          <pre class="api-cli">swallowtail engine search --query label
+swallowtail engine class_info --class Label --inherited
+swallowtail engine docs --class Label --member text</pre>
+        </div>
+      </div>
+    </div>
+    <div class="sp-pane api-doc" id="api-doc">
+      <div class="sp-pane-head"><span class="sp-pane-title">Documentation</span><span class="sp-pane-sub" id="api-doc-sub">engine.docs</span></div>
+      <div id="api-doc-body"><div class="sp-empty">Open a class to read its documentation here.</div></div>
+    </div>
+  </div>
+</div>{{end}}

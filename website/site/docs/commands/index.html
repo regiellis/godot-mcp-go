@@ -110,7 +110,7 @@
 <li data-scope-wv7whodv>
 <a href="/godot-mcp-go/docs/gotchas" class="nav-link" data-scope-wv7whodv>Live-engine gotchas</a></li>
 <li data-scope-wv7whodv>
-<a href="/godot-mcp-go/docs/dashboard" class="nav-link" data-scope-wv7whodv>Live dashboard</a></li>
+<a href="/godot-mcp-go/docs/dashboard" class="nav-link" data-scope-wv7whodv>Studio</a></li>
 </ul>
 </div>
 <div class="nav-group" data-scope-wv7whodv>
@@ -264,7 +264,7 @@
 <aside class="callout" data-type="tip" role="note">
 <span class="callout-mascot" aria-hidden="true"><img src="/godot-mcp-go/brand/callouts/tip.webp" width="152" height="152" alt="" loading="lazy" decoding="async"></span><div class="callout-body">
 <div class="callout-kind">tip</div>
-<p>You rarely need to memorize the catalog. Lead with <code>engine search</code> and <code>engine class-info</code> to find the right member on the live 4.7 build, then act with the typed or generic command.</p>
+<p>You rarely need to memorize the catalog. Lead with <code>engine search</code> and <code>engine class-info</code> to find the right member on the live build, then act with the typed or generic command.</p>
 </div>
 </aside>
 <h2 id="the-groups">The groups<a class="heading-anchor" aria-hidden="true" tabindex="-1" data-search-ignore="all" href="#the-groups">#</a></h2>
@@ -303,7 +303,7 @@
 </div>
 </button></div>
 </figure></div>
-<p>Every one of the 337 commands carries param docs, so <code>&lt;group&gt; &lt;command&gt; --help</code> prints a real table rather than a generic hint. <code>engine commands</code> is the JSON form: a flat <code>methods</code> list plus a <code>groups</code> map of group → command names, with <code>--group</code> to narrow and <code>--docs</code> to attach the param docs. Without an editor, help can use this project’s saved catalog and reports its timestamp. An uncached project needs a live editor for addon help. See <a href="/godot-mcp-go/docs/automation#shell-completion-and-offline-help">shell completion and offline help</a>.</p>
+<p>Every one of the 338 commands carries param docs, so <code>&lt;group&gt; &lt;command&gt; --help</code> prints a real table rather than a generic hint. <code>engine commands</code> is the JSON form: a flat <code>methods</code> list plus a <code>groups</code> map of group → command names, with <code>--group</code> to narrow and <code>--docs</code> to attach the param docs. Without an editor, help can use this project’s saved catalog and reports its timestamp. An uncached project needs a live editor for addon help. See <a href="/godot-mcp-go/docs/automation#shell-completion-and-offline-help">shell completion and offline help</a>.</p>
 <p>Use global <code>--project DIR</code> to select a project from another directory. Use
 <code>--params-file FILE</code> (or <code>-</code> for stdin) before the group to read a JSON parameter
 object. Inline parameters override its keys. See <a href="/godot-mcp-go/docs/automation">Scripting and CI</a>.</p>
@@ -344,7 +344,7 @@ object. Inline parameters override its keys. See <a href="/godot-mcp-go/docs/aut
 <p>TSV renders a success result as tab-separated text for shell pipelines: an array of objects becomes a header row plus one row per element; a single object becomes key/value rows; nested values are emitted as compact JSON, with tabs and newlines escaped. <code>NO_COLOR</code> drops the color from the terminal render without changing its layout.</p>
 </article>
 <nav class="pager" aria-label="Pagination" data-scope-ccykbmgk>
-<a class="pager-link prev" href="/godot-mcp-go/docs/dashboard" data-scope-ccykbmgk><span class="pager-dir" data-scope-ccykbmgk>Previous</span><span class="pager-label" data-scope-ccykbmgk>Live dashboard</span></a><a class="pager-link next" href="/godot-mcp-go/docs/extending" data-scope-ccykbmgk><span class="pager-dir" data-scope-ccykbmgk>Next <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span><span class="pager-label" data-scope-ccykbmgk>Custom commands</span></a></nav>
+<a class="pager-link prev" href="/godot-mcp-go/docs/dashboard" data-scope-ccykbmgk><span class="pager-dir" data-scope-ccykbmgk>Previous</span><span class="pager-label" data-scope-ccykbmgk>Studio</span></a><a class="pager-link next" href="/godot-mcp-go/docs/extending" data-scope-ccykbmgk><span class="pager-dir" data-scope-ccykbmgk>Next <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5l7 7-7 7"/></svg></span><span class="pager-label" data-scope-ccykbmgk>Custom commands</span></a></nav>
 <footer class="site-foot" data-scope-ccykbmgk>Built with the help of <code data-scope-ccykbmgk>swallowtail</code>. MIT licensed.</footer>
 </main>
 <aside class="toc" aria-label="On this page" aria-hidden="false" data-scope-p33bl5ka>

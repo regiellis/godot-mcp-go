@@ -10,6 +10,8 @@ extends "res://addons/swallowtail/commands/base_command.gd"
 ## healthy case needs and only expires when the game is not processing at all.
 const _SLOT_WAIT_SECONDS := 2.0
 
+const KeyNames := preload("res://addons/swallowtail/utils/key_names.gd")
+
 
 func get_commands() -> Dictionary:
 	return {
@@ -26,6 +28,9 @@ func _key(params: Dictionary) -> Dictionary:
 	var r := require_string(params, "keycode")
 	if r[1] != null:
 		return r[1]
+	var bad_key := _key_name_error(r[0])
+	if not bad_key.is_empty():
+		return bad_key
 	var event := _key_dict(params, r[0])
 	event["pressed"] = optional_bool(params, "pressed", true)
 	var err: Dictionary = await _write([event])
@@ -36,12 +41,30 @@ func _tap(params: Dictionary) -> Dictionary:
 	var r := require_string(params, "keycode")
 	if r[1] != null:
 		return r[1]
+	var bad_key := _key_name_error(r[0])
+	if not bad_key.is_empty():
+		return bad_key
 	var press := _key_dict(params, r[0])
 	press["pressed"] = true
 	var release := _key_dict(params, r[0])
 	release["pressed"] = false
 	var err: Dictionary = await _write({"sequence_events": [press, release], "frame_delay": optional_int(params, "frame_delay", 1)})
 	return err if not err.is_empty() else success({"sent": true, "keycode": r[0], "tapped": true})
+
+
+## The -32602 refusal for a key name the game would resolve to KEY_NONE, or {}.
+## It has to happen here: this channel is one-way, so once the payload is written
+## nothing can answer for it. `event` is the index inside input.sequence, or -1.
+func _key_name_error(key_name: String, event := -1) -> Dictionary:
+	var check := KeyNames.resolve(key_name)
+	if check["ok"]:
+		return {}
+	var data: Dictionary = check["data"]
+	var message: String = check["message"]
+	if event >= 0:
+		data["event"] = event
+		message = "events[%d]: %s" % [event, message]
+	return error(-32602, message, data)
 
 
 func _key_dict(params: Dictionary, keycode: String) -> Dictionary:
@@ -105,9 +128,14 @@ func _sequence(params: Dictionary) -> Dictionary:
 	var events: Array = params["events"]
 	if events.is_empty():
 		return error_invalid_params("'events' array is empty")
-	for e in events:
+	for i in events.size():
+		var e: Variant = events[i]
 		if not e is Dictionary or not (e as Dictionary).has("type"):
 			return error_invalid_params("Each event needs a 'type'")
+		if str(e["type"]) == "key":
+			var bad_key := _key_name_error(str(e.get("keycode", "")), i)
+			if not bad_key.is_empty():
+				return bad_key
 	var frame_delay := optional_int(params, "frame_delay", 1)
 	var err: Dictionary
 	if frame_delay <= 0:
@@ -134,7 +162,7 @@ func _write(payload: Variant) -> Dictionary:
 	var no_autoload := game_autoload_error("MCPGameInput")
 	if not no_autoload.is_empty():
 		return no_autoload
-	var path := get_game_user_dir() + "/mcp_input_commands"
+	var path := game_ipc_path("mcp_input_commands")
 	if not await _await_slot_clear(path, _SLOT_WAIT_SECONDS):
 		return error(-32000, "The running game has not read the previous input payload, so sending this one would overwrite it", {
 			"suggestion": "The game is usually stopped at a debugger break (debug.state, then debug.resume) or paused with processing off. Retry once it is running.",
@@ -168,7 +196,7 @@ func get_command_docs() -> Dictionary:
 		"input.key": {
 			"description": "Send a key press (or release) to the running game. Fire-and-forget. Requires scene.play.",
 			"params": [
-				doc_param("keycode", "String", true, "Key name, e.g. 'KEY_SPACE' or 'Space'."),
+				doc_param("keycode", "String", true, "Key name, e.g. 'KEY_SPACE' or 'Space'. An unknown name is refused with -32602 and a did-you-mean."),
 				doc_param("pressed", "bool", false, "Press (true, default) or release (false)."),
 				doc_param("shift", "bool", false, "Hold Shift."),
 				doc_param("ctrl", "bool", false, "Hold Ctrl."),
@@ -178,7 +206,7 @@ func get_command_docs() -> Dictionary:
 		"input.tap": {
 			"description": "Send a key press+release in quick succession. Fire-and-forget. Requires scene.play.",
 			"params": [
-				doc_param("keycode", "String", true, "Key name, e.g. 'KEY_SPACE'."),
+				doc_param("keycode", "String", true, "Key name, e.g. 'KEY_SPACE'. An unknown name is refused with -32602 and a did-you-mean."),
 				doc_param("shift", "bool", false, "Hold Shift."),
 				doc_param("ctrl", "bool", false, "Hold Ctrl."),
 				doc_param("alt", "bool", false, "Hold Alt."),
@@ -218,7 +246,7 @@ func get_command_docs() -> Dictionary:
 		"input.sequence": {
 			"description": "Send a sequence of raw input --events, one per frame (or all in one frame if --frame-delay 0). Requires scene.play.",
 			"params": [
-				doc_param("events", "Array", true, "List of event dicts, each with a 'type'."),
+				doc_param("events", "Array", true, "List of event dicts, each with a 'type'. A 'key' event's keycode must be a known key name; one that is not refuses the whole sequence with -32602 before anything is sent."),
 				doc_param("frame_delay", "int", false, "Frames between events (default 1; 0 = same frame)."),
 			],
 		},

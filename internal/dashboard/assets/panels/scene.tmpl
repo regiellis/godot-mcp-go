@@ -1,0 +1,35 @@
+{{define "panel-scene"}}<div class="sp-root sc-root" id="sc-root">
+  <div class="sp-offline" id="sc-offline" hidden>EDITOR NOT REACHABLE &middot; WRITES DISABLED &middot; STUDIO RECONNECTS ON ITS OWN</div>
+  <div class="sp-toolbar">
+    <span class="sp-label">SCENE</span>
+    <span class="sc-scene-path" id="sc-scene-path">&#8212;</span>
+    <span class="sp-busy sc-status" id="sc-status"></span>
+    <span class="sp-spacer"></span>
+    <select class="sp-select sc-pick sc-write" id="sc-pick" title="Project scenes (project.tree *.tscn)"><option value="">open scene&hellip;</option></select>
+    <button class="sp-btn sc-write" id="sc-open" type="button">OPEN</button>
+    <button class="sp-btn primary sc-write" id="sc-save" type="button">SAVE</button>
+    <label class="sc-toggle" title="Selecting in the editor selects here, and selecting here selects in the editor"><input type="checkbox" id="sc-follow" checked> FOLLOW EDITOR</label>
+    <button class="sp-btn" id="sc-refresh" type="button">REFRESH</button>
+  </div>
+  <div class="sc-msg" id="sc-msg"></div>
+  <div class="sp-split three sc-split">
+    <div class="sp-pane sc-tree-pane">
+      <div class="sp-pane-head"><span class="sp-pane-title">TREE</span><span class="sp-pane-sub" id="sc-tree-sub"></span></div>
+      <div id="sc-tree"><div class="sp-busy">loading&hellip;</div></div>
+    </div>
+    <div class="sp-pane sc-insp-pane">
+      <div class="sp-pane-head"><span class="sp-pane-title">INSPECTOR</span><span class="sp-pane-sub" id="sc-insp-sub"></span></div>
+      <div class="sc-insp-tools">
+        <input class="sp-input sc-write" id="sc-prefix" placeholder="name prefix (node.get --category)" spellcheck="false">
+        <input class="sp-input sc-write" id="sc-read-name" placeholder="read property: shape:size" spellcheck="false">
+        <button class="sp-btn sc-write" id="sc-read" type="button">READ</button>
+      </div>
+      <div id="sc-read-msg"></div>
+      <div id="sc-insp"></div>
+    </div>
+    <div class="sp-pane sc-node-pane">
+      <div class="sp-pane-head"><span class="sp-pane-title">NODE</span></div>
+      <div id="sc-node"></div>
+    </div>
+  </div>
+</div>{{end}}

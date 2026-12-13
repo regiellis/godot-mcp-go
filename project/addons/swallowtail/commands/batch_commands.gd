@@ -1,6 +1,8 @@
 @tool
 extends "res://addons/swallowtail/commands/base_command.gd"
 
+const SceneText := preload("res://addons/swallowtail/utils/scene_text.gd")
+
 ## Bulk scene queries and mutations: find nodes/signals, set properties across
 ## many nodes (live or across closed scenes on disk), batch-create nodes and
 ## inspect resource dependencies. Scene mutations go through UndoRedo.
@@ -243,18 +245,24 @@ func _cross_scene_set_property(params: Dictionary) -> Dictionary:
 		return error_invalid_params("Missing required parameter: value")
 	var value: Variant = _eval_value(params["value"])
 
-	var path_filter := optional_string(params, "path_filter", "res://")
+	var path_filter := normalize_project_path(optional_string(params, "path_filter", "res://"))
 	var exclude_addons := optional_bool(params, "exclude_addons", true)
 	var force := optional_bool(params, "force", false)
 	var dry_run := optional_bool(params, "dry_run", not force)
 	if not dry_run and not force:
 		return error_invalid_params("cross_scene_set_property requires force=true when dry_run=false")
 
+	var scene_files: Array = []
+	var files_err := _scene_files_for_filter(path_filter, exclude_addons, scene_files)
+	if not files_err.is_empty():
+		return files_err
+
 	var scenes_affected: Array = []
 	var skipped_open_scenes: Array = []
+	var unloadable_scenes: Array = []
+	var skipped_no_match := 0
+	var loaded_scenes := 0
 	var total_nodes := 0
-	var scene_files: Array = []
-	_collect_scene_files(path_filter, scene_files, exclude_addons)
 
 	for scene_path: String in scene_files:
 		var normalized := normalize_project_path(scene_path)
@@ -279,11 +287,37 @@ func _cross_scene_set_property(params: Dictionary) -> Dictionary:
 				skipped_open_scenes.append({"scene": normalized, "reason": reason})
 			continue
 
-		var packed := ResourceLoader.load(scene_path) as PackedScene
-		if packed == null:
+		# Read the text before loading anything: a preview promises to change
+		# nothing, and loading a broken scene writes its errors into the
+		# editor's Output panel on every run.
+		var text := FileAccess.get_file_as_string(scene_path)
+		var summary := SceneText.node_header_summary(text)
+		if not summary["has_instances"] and not SceneText.any_type_matches(summary["types"], type_name):
+			skipped_no_match += 1
 			continue
-		var instance := packed.instantiate()
-		if instance == null:
+		var missing := SceneText.missing_ext_resources(text)
+		if not missing.is_empty():
+			unloadable_scenes.append({"scene": normalized, "reason": "missing_ext_resource", "missing": missing,
+				"detail": "not loaded: the scene references files that are not on disk, and writing it back would drop those references"})
+			continue
+
+		loaded_scenes += 1
+		var logger := start_error_capture()
+		var packed := ResourceLoader.load(scene_path) as PackedScene
+		# The edit state is what lets pack() tell a value the scene inherits from
+		# one it overrides. A plain instantiate() drops it, and packing then bakes
+		# every child value in and turns an inherited scene into a standalone copy.
+		var instance: Node = packed.instantiate(PackedScene.GEN_EDIT_STATE_MAIN) if packed != null else null
+		var load_errors: Array = []
+		for entry: Dictionary in stop_error_capture(logger):
+			if entry.get("kind", "error") != "warning":
+				load_errors.append(String(entry.get("message", "")))
+		if packed == null or instance == null or not load_errors.is_empty():
+			if instance != null:
+				instance.free()
+			var reason := "load_failed" if packed == null else ("instantiate_failed" if instance == null else "load_errors")
+			unloadable_scenes.append({"scene": normalized, "reason": reason, "errors": load_errors,
+				"detail": "skipped: the scene did not load cleanly, and packing a partly loaded scene would save the loss"})
 			continue
 
 		var affected: Array = []
@@ -303,7 +337,7 @@ func _cross_scene_set_property(params: Dictionary) -> Dictionary:
 				if pack_err != OK:
 					instance.free()
 					return error_internal("Failed to pack scene '%s': %s" % [normalized, error_string(pack_err)])
-				var save_err := ResourceSaver.save(new_packed, normalized)
+				var save_err := save_resource(new_packed, normalized)
 				if save_err != OK:
 					instance.free()
 					return error_internal("Failed to save scene '%s': %s" % [normalized, error_string(save_err)])
@@ -329,12 +363,36 @@ func _cross_scene_set_property(params: Dictionary) -> Dictionary:
 		"property": property,
 		"dry_run": dry_run,
 		"force": force,
+		"path_filter": path_filter,
 		"scenes_affected": scenes_affected,
 		"skipped_open_scenes": skipped_open_scenes,
+		"unloadable_scenes": unloadable_scenes,
+		"scanned_scenes": scene_files.size(),
+		"skipped_no_match": skipped_no_match,
+		"loaded_scenes": loaded_scenes,
 		"total_scenes": scenes_affected.size(),
 		"total_nodes": total_nodes,
 		"message": "Dry run only. Re-run with force=true and dry_run=false to write closed scenes and live-edit the active open scene." if dry_run else "Changes applied.",
 	})
+
+
+## Resolve path_filter to the scenes it names: every .tscn under a folder, or
+## the one .tscn it names. Anything else is refused, because an empty scan of
+## a path that is not a folder used to answer total_scenes 0 with no warning.
+func _scene_files_for_filter(path_filter: String, exclude_addons: bool, files: Array) -> Dictionary:
+	if not path_filter.begins_with("res://") or path_filter.trim_prefix("res://").contains(".."):
+		return error_invalid_params("path_filter must be a folder or a .tscn file inside res:// (got '%s')" % path_filter)
+	if DirAccess.dir_exists_absolute(path_filter):
+		_collect_scene_files(path_filter, files, exclude_addons)
+		return {}
+	if path_filter.get_extension().to_lower() == "tscn":
+		if not FileAccess.file_exists(path_filter):
+			return error_not_found("Scene file '%s'" % path_filter)
+		files.append(path_filter)
+		return {}
+	if FileAccess.file_exists(path_filter):
+		return error_invalid_params("path_filter '%s' is a file but not a .tscn scene; pass a folder or one .tscn file" % path_filter)
+	return error_not_found("path_filter folder '%s'" % path_filter, "Pass a folder under res:// or one .tscn file.")
 
 
 func _collect_scene_files(path: String, files: Array, exclude_addons: bool) -> void:
@@ -439,12 +497,12 @@ func get_command_docs() -> Dictionary:
 			],
 		},
 		"batch.cross_scene_set_property": {
-			"description": "Set a property on every matching-class node across scenes on disk (and live-edit the active open scene). Dry-run by default; writing needs --force with --dry-run=false. Skips open non-active scenes.",
+			"description": "Set a property on every matching-class node across scenes on disk (and live-edit the active open scene). Dry-run by default; writing needs --force with --dry-run=false. Skips open non-active scenes. A closed scene is loaded only when its text names a matching node type or instances another scene; one that references missing files, or logs errors while loading, is skipped and listed in unloadable_scenes rather than written.",
 			"params": [
 				doc_param("type", "String", true, "Node class to match."),
 				doc_param("property", "String", true, "Property to set."),
 				doc_param("value", "JSON", true, "Value (type-inferred)."),
-				doc_param("path_filter", "String", false, "Root folder to scan (default res://)."),
+				doc_param("path_filter", "String", false, "Folder to scan, or one .tscn file to target (default res://). A path that is neither is refused."),
 				doc_param("exclude_addons", "bool", false, "Skip the addons/ folder (default true)."),
 				doc_param("force", "bool", false, "Required (with dry_run=false) to actually write."),
 				doc_param("dry_run", "bool", false, "Preview only (defaults to true unless --force)."),

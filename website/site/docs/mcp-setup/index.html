@@ -110,7 +110,7 @@
 <li data-scope-wv7whodv>
 <a href="/godot-mcp-go/docs/gotchas" class="nav-link" data-scope-wv7whodv>Live-engine gotchas</a></li>
 <li data-scope-wv7whodv>
-<a href="/godot-mcp-go/docs/dashboard" class="nav-link" data-scope-wv7whodv>Live dashboard</a></li>
+<a href="/godot-mcp-go/docs/dashboard" class="nav-link" data-scope-wv7whodv>Studio</a></li>
 </ul>
 </div>
 <div class="nav-group" data-scope-wv7whodv>
@@ -265,8 +265,8 @@
 <aside class="callout" data-type="warning" role="note">
 <span class="callout-mascot" aria-hidden="true"><img src="/godot-mcp-go/brand/callouts/warning.webp" width="152" height="152" alt="" loading="lazy" decoding="async"></span><div class="callout-body">
 <div class="callout-kind">warning</div>
-<div class="callout-title">The typed list costs about 56,000 tokens</div>
-<p>The full typed surface measures ~338 tools and ~56,000 tokens of schemas, sized for big-context frontier models, which carry it comfortably with prompt caching. The single-tool mode measures ~490 tokens. Measurements, per-group breakdown, and the reasoning behind the default: <a href="/godot-mcp-go/docs/context-cost">What the tool surface costs</a>.</p>
+<div class="callout-title">The typed list costs about 57,000 tokens</div>
+<p>The full typed surface measures ~339 tools and ~57,000 tokens of schemas, sized for big-context frontier models, which carry it comfortably with prompt caching. The single-tool mode measures ~490 tokens. Measurements, per-group breakdown, and the reasoning behind the default: <a href="/godot-mcp-go/docs/context-cost">What the tool surface costs</a>.</p>
 </div>
 </aside>
 <p>By default, <code>serve</code> exposes each documented command as a typed MCP tool, such as
@@ -283,7 +283,7 @@ its parameters:</p>
 </div>
 </button></div>
 </figure></div>
-<p>For clients that cap the number of tools, run <code>serve --typed=false</code> to expose only <code>godot_run</code>. One tool still reaches all 337 registered commands while keeping the model’s context lean: the model discovers the live 4.7 API with <code>engine.search</code> / <code>engine.class_info</code>, then acts, instead of carrying every tool schema into the session. Both modes are deliberate: typed for schema-guided calls, single-tool for context economy.</p>
+<p>For clients that cap the number of tools, run <code>serve --typed=false</code> to expose only <code>godot_run</code>. One tool still reaches all 338 registered commands while keeping the model’s context lean: the model discovers the live API with <code>engine.search</code> / <code>engine.class_info</code>, then acts, instead of carrying every tool schema into the session. Both modes are deliberate: typed for schema-guided calls, single-tool for context economy.</p>
 <aside class="callout" data-type="tip" role="note">
 <span class="callout-mascot" aria-hidden="true"><img src="/godot-mcp-go/brand/callouts/tip.webp" width="152" height="152" alt="" loading="lazy" decoding="async"></span><div class="callout-body">
 <div class="callout-kind">tip</div>

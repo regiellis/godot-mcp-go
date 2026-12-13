@@ -1,0 +1,82 @@
+/* scene panel styles (Studio). Owned by panel_scene.go. Builds on studio.css;
+   flat, hairline, zero radius, no shadows, mono for every value. */
+
+/* The panel fills the viewport under the 52px topbar, so each pane scrolls on
+   its own instead of the page. */
+#panel-scene .sc-root { flex: none; height: calc(100vh - 52px); }
+#panel-scene .sc-split { grid-template-rows: minmax(0, 1fr); }
+#panel-scene .sc-split { grid-template-columns: minmax(240px, 1fr) minmax(360px, 2fr) minmax(260px, 1fr); }
+
+/* Toolbar. */
+.sc-scene-path { font: 600 12px/1.4 var(--mono); color: var(--ink); }
+.sc-pick { max-width: 260px; }
+.sc-toggle {
+  display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
+  font: 600 11px/1 var(--sans); letter-spacing: .06em; text-transform: uppercase;
+}
+.sc-toggle input { margin: 0; accent-color: var(--primary); }
+.sc-status { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 360px; }
+.sc-perr .sc-warn { margin: 0 0 6px; padding: 6px 10px; border-left: 4px solid var(--warn); background: var(--hair2); color: var(--warn); font: 12px/1.5 var(--mono); }
+.sc-msg:empty { display: none; }
+.sc-msg { background: var(--panel); padding: 0 22px; border-bottom: 1px solid var(--gridline); }
+
+.sc-root .sp-empty code.sc-cmd {
+  display: block; margin-top: 8px; padding: 8px 10px; background: var(--hair2);
+  border-left: 3px solid var(--mid); white-space: pre-wrap; overflow-wrap: anywhere;
+}
+
+/* Tree. */
+.sc-tog {
+  display: inline-block; width: 12px; flex: none; text-align: center;
+  color: var(--muted); cursor: pointer; font-size: 10px;
+}
+.sc-tog.sc-leaf { cursor: default; }
+.sp-row.selected .sc-tog { color: #dbe8ff; }
+.sc-tn-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sc-tn .sp-chip { margin-left: auto; flex: none; text-transform: none; } /* class names are case-sensitive data */
+.sc-tn .sc-script-chip { margin-left: 4px; }
+.sp-row.selected .sp-chip { color: var(--primary); background: #fff; }
+
+/* Inspector. */
+.sc-insp-tools { display: grid; grid-template-columns: 1fr 1fr auto; gap: 6px; margin-bottom: 10px; }
+.sc-sec { margin-bottom: 8px; }
+.sc-sec-head {
+  display: flex; align-items: center; gap: 6px; padding: 6px 0 4px; cursor: pointer;
+  font-size: 10px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase;
+  border-bottom: 1px solid var(--ink);
+}
+.sc-sec-n { margin-left: auto; font: 11px/1 var(--mono); color: var(--muted); letter-spacing: 0; }
+.sc-sec.closed .sc-props { display: none; }
+.sc-prop { display: grid; grid-template-columns: minmax(140px, 38%) 1fr; border-bottom: 1px solid var(--hair2); }
+.sc-prop > .k, .sc-prop > .v { padding: 3px 6px; font: 12px/1.4 var(--mono); min-width: 0; }
+.sc-prop > .k { color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; align-self: center; }
+.sc-type { margin-left: 8px; color: var(--muted); font-size: 10.5px; }
+.sc-prop > .v .sp-input { width: 100%; padding: 2px 6px; }
+.sc-prop.busy > .v { opacity: .55; }
+.sc-perr { grid-column: 1 / -1; }
+.sc-perr:empty { display: none; }
+.sc-perr .sp-error { margin: 0 0 6px; }
+
+.sc-bool { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; color: var(--muted); }
+.sc-bool input { margin: 0; accent-color: var(--primary); }
+.sc-comps { display: flex; align-items: center; gap: 4px; }
+.sc-comp { display: flex; align-items: center; flex: 1; min-width: 0; border: 1px solid var(--mid); }
+.sc-comp > span {
+  flex: none; padding: 0 5px; align-self: stretch; display: flex; align-items: center;
+  font: 600 10px/1 var(--mono); color: var(--muted); background: var(--hair2); text-transform: uppercase;
+}
+.sc-prop > .v .sc-comp .sp-input { border: 0; padding: 2px 4px; }
+.sc-swatch {
+  flex: none; width: 20px; height: 20px; border: 1px solid var(--mid);
+  background: repeating-conic-gradient(var(--hair) 0 25%, var(--panel) 0 50%) 0 0 / 8px 8px;
+}
+.sc-swatch > span { display: block; width: 100%; height: 100%; }
+
+/* Node facts. */
+.sc-facts { margin-bottom: 12px; }
+.sc-facts > .k { color: var(--muted); }
+.sc-class-link { color: var(--primary); text-decoration: none; font-weight: 600; }
+.sc-class-link:hover { text-decoration: underline; }
+.sc-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+.sc-cli-label { margin-bottom: 4px; }
+.sc-cli { max-height: none; }

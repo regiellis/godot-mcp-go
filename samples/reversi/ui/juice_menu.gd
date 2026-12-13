@@ -133,7 +133,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed(&"ui_accept"):
 		var current := clampi(_index, 0, rows.size() - 1)
 		rows[current].grab_focus()
-		rows[current].press()
+		rows[current].activate()
 		get_viewport().set_input_as_handled()
 
 
