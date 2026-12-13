@@ -1,0 +1,118 @@
+{{define "panel-runtime"}}<div class="sp-root rt" id="rt-root" data-online="0" data-playing="0">
+  <div class="sp-offline" id="rt-offline">EDITOR NOT REACHABLE &middot; start it with <code>swallowtail launch</code>, then this panel reconnects on its own</div>
+  <div class="rt-break" id="rt-break" hidden>
+    <span class="rt-break-label">GAME STOPPED AT A DEBUGGER BREAK</span>
+    <span class="rt-break-reason" id="rt-break-reason"></span>
+    <button class="sp-btn" id="rt-resume" type="button">RESUME</button>
+  </div>
+  <div class="sp-toolbar rt-toolbar">
+    <span class="sp-label">RUN</span>
+    <select class="sp-select rt-mode" id="rt-mode" title="scene.play --mode">
+      <option value="main">main scene</option>
+      <option value="current">current (edited) scene</option>
+    </select>
+    <button class="sp-btn primary rt-ctl" id="rt-play" type="button">PLAY</button>
+    <button class="sp-btn rt-ctl" id="rt-stop" type="button">STOP</button>
+    <span class="rt-status" id="rt-status">&#8212;</span>
+    <span class="sp-spacer"></span>
+    <label class="rt-check"><input type="checkbox" id="rt-auto" checked> AUTO-REFRESH</label>
+    <select class="sp-select" id="rt-interval" title="refresh interval">
+      <option value="1000">1s</option>
+      <option value="2000" selected>2s</option>
+      <option value="5000">5s</option>
+    </select>
+    <span class="sp-busy rt-tick" id="rt-tick"></span>
+  </div>
+  <div class="rt-run-out" id="rt-run-out"></div>
+  <div class="sp-split three rt-split">
+    <div class="sp-pane rt-left">
+      <div class="sp-pane-head">
+        <span class="sp-pane-title">Game tree</span>
+        <span class="rt-head-right"><span class="sp-pane-sub" id="rt-tree-sub"></span><button class="rt-link rt-ctl rt-play-only" id="rt-tree-refresh" type="button">REFRESH</button></span>
+      </div>
+      <div id="rt-tree" class="rt-tree"></div>
+
+      <div class="sp-pane-head rt-gap">
+        <span class="sp-pane-title">Inspector</span>
+        <span class="sp-pane-sub rt-ellipsis" id="rt-insp-sub"></span>
+      </div>
+      <input class="sp-input rt-full" id="rt-prop-filter" placeholder="filter properties" spellcheck="false" autocomplete="off">
+      <div id="rt-props" class="rt-props"></div>
+
+      <div class="sp-pane-head rt-gap">
+        <span class="sp-pane-title">Call method</span>
+        <span class="sp-pane-sub">runtime.call</span>
+      </div>
+      <form id="rt-call-form" class="rt-form" autocomplete="off">
+        <input class="sp-input rt-full" id="rt-call-node" placeholder="node path, e.g. Player" spellcheck="false">
+        <div class="rt-line">
+          <input class="sp-input rt-grow" id="rt-call-method" placeholder="method" spellcheck="false">
+          <button class="sp-btn rt-ctl rt-play-only" type="submit">CALL</button>
+        </div>
+        <input class="sp-input rt-full" id="rt-call-args" placeholder='args as a JSON array, e.g. ["Vector2(0, 1)", 2.5]' spellcheck="false">
+      </form>
+      <div id="rt-call-out"></div>
+    </div>
+
+    <div class="sp-pane rt-center">
+      <div class="sp-pane-head">
+        <span class="sp-pane-title">Viewport</span>
+        <span class="rt-head-right">
+          <span class="sp-pane-sub" id="rt-shot-sub"></span>
+          <label class="rt-check"><input type="checkbox" id="rt-half" checked> HALF-RES</label>
+          <button class="sp-btn rt-ctl rt-play-only" id="rt-shot-refresh" type="button">REFRESH</button>
+        </span>
+      </div>
+      <div class="rt-view" id="rt-view">
+        <img id="rt-shot" alt="running game viewport" hidden>
+        <div id="rt-shot-msg"></div>
+      </div>
+    </div>
+
+    <div class="sp-pane rt-right">
+      <div class="sp-pane-head">
+        <span class="sp-pane-title">Input</span>
+        <span class="sp-pane-sub" id="rt-input-sub">hold to press</span>
+      </div>
+      <div id="rt-actions" class="rt-actions"></div>
+      <form id="rt-key-form" class="rt-line rt-keyline" autocomplete="off">
+        <input class="sp-input rt-grow" id="rt-key" placeholder="key, e.g. KEY_SPACE" spellcheck="false">
+        <button class="sp-btn rt-ctl rt-play-only" type="submit">TAP KEY</button>
+      </form>
+      <div id="rt-input-out"></div>
+
+      <div class="sp-pane-head rt-gap">
+        <span class="sp-pane-title">Eval</span>
+        <span class="sp-pane-sub">runtime.eval &middot; ctrl+enter</span>
+      </div>
+      <textarea class="sp-textarea rt-code" id="rt-code" spellcheck="false" placeholder='emit(get_tree().current_scene.name)&#10;return Engine.get_frames_per_second()'></textarea>
+      <div class="rt-line">
+        <button class="sp-btn primary rt-ctl rt-play-only" id="rt-eval" type="button">RUN</button>
+        <span class="sp-busy" id="rt-eval-ms"></span>
+      </div>
+      <div id="rt-eval-out"></div>
+      <div id="rt-history" class="rt-history"></div>
+
+      <div class="sp-pane-head rt-gap rt-err-head">
+        <span class="sp-pane-title">Errors</span>
+        <span class="rt-head-right"><span class="sp-pane-sub" id="rt-err-sub"></span><button class="rt-link rt-ctl rt-play-only" id="rt-err-clear" type="button">CLEAR</button></span>
+      </div>
+      <div id="rt-errors" class="rt-errors"></div>
+
+      <div class="sp-pane-head rt-gap">
+        <span class="sp-pane-title">Playtest</span>
+        <span class="sp-pane-sub" id="rt-pt-sub"></span>
+      </div>
+      <div class="rt-line">
+        <input class="sp-input rt-grow" id="rt-pt-name" placeholder="session name" spellcheck="false" autocomplete="off">
+        <button class="sp-btn rt-ctl rt-play-only" id="rt-pt-start" type="button">RECORD</button>
+      </div>
+      <div class="rt-line">
+        <input class="sp-input rt-grow" id="rt-pt-label" placeholder="checkpoint label" spellcheck="false" autocomplete="off">
+        <button class="sp-btn rt-ctl rt-play-only" id="rt-pt-mark" type="button">MARK</button>
+        <button class="sp-btn danger rt-ctl rt-play-only" id="rt-pt-stop" type="button">STOP</button>
+      </div>
+      <div id="rt-pt-out"></div>
+    </div>
+  </div>
+</div>{{end}}

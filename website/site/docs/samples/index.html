@@ -110,7 +110,7 @@
 <li data-scope-wv7whodv>
 <a href="/godot-mcp-go/docs/gotchas" class="nav-link" data-scope-wv7whodv>Live-engine gotchas</a></li>
 <li data-scope-wv7whodv>
-<a href="/godot-mcp-go/docs/dashboard" class="nav-link" data-scope-wv7whodv>Live dashboard</a></li>
+<a href="/godot-mcp-go/docs/dashboard" class="nav-link" data-scope-wv7whodv>Studio</a></li>
 </ul>
 </div>
 <div class="nav-group" data-scope-wv7whodv>
@@ -263,7 +263,7 @@
 <p>Each sample here was built by an agent driving swallowtail against a live editor: scenes assembled, scripts written, and the result proven by playing it. The source is public, so a claim on this page can be checked against the code.</p>
 <h2 id="reversi">Reversi<a class="heading-anchor" aria-hidden="true" tabindex="-1" data-search-ignore="all" href="#reversi">#</a></h2>
 <p><img src="https://raw.githubusercontent.com/regiellis/godot-reversi/main/media/title.png" alt="The Reversi title screen: the word REVERSI in a heavy display face beside a board playing itself"/></p>
-<p>A complete Reversi game for Godot 4.7: boot, splash, intro, title, setup, match, pause, settings, how to play, credits and result, wired through one <code>Stage</code> autoload. Thirty GDScript files and eleven scenes. There are no sprites; the board, discs, buttons, sliders and transitions are drawn in <code>_draw()</code> from polygons and text against a 2560 by 1440 design box, so nothing goes soft at another resolution. The rules live in one <code>RefCounted</code> with no engine dependency past <code>Vector2i</code>, and the opponent plays at three depths, the deepest an alpha-beta search under a 60 ms budget.</p>
+<p>A complete Reversi game for Godot 4.7: boot, splash, intro, title, tutorial, setup, match, pause, settings, how to play, credits and result, wired through one <code>Stage</code> autoload. Thirty-one GDScript files and twelve scenes. There are no sprites; the board, discs, buttons, sliders and transitions are drawn in <code>_draw()</code> from polygons and text against a 2560 by 1440 design box, so nothing goes soft at another resolution. The rules live in one <code>RefCounted</code> with no engine dependency past <code>Vector2i</code>, and the opponent plays at three depths, the deepest an alpha-beta search under a 60 ms budget.</p>
 <p>The README records the brief it was built from, the tool’s own limits met along the way, and the asset licences.</p>
 <div class="card-grid">
 <a class="card" href="https://regiellis.github.io/godot-reversi/"><div class="card-icon">

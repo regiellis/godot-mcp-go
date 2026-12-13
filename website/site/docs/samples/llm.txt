@@ -8,7 +8,7 @@ Each sample here was built by an agent driving swallowtail against a live editor
 
 ![The Reversi title screen: the word REVERSI in a heavy display face beside a board playing itself](https://raw.githubusercontent.com/regiellis/godot-reversi/main/media/title.png)
 
-A complete Reversi game for Godot 4.7: boot, splash, intro, title, setup, match, pause, settings, how to play, credits and result, wired through one `Stage` autoload. Thirty GDScript files and eleven scenes. There are no sprites; the board, discs, buttons, sliders and transitions are drawn in `_draw()` from polygons and text against a 2560 by 1440 design box, so nothing goes soft at another resolution. The rules live in one `RefCounted` with no engine dependency past `Vector2i`, and the opponent plays at three depths, the deepest an alpha-beta search under a 60 ms budget.
+A complete Reversi game for Godot 4.7: boot, splash, intro, title, tutorial, setup, match, pause, settings, how to play, credits and result, wired through one `Stage` autoload. Thirty-one GDScript files and twelve scenes. There are no sprites; the board, discs, buttons, sliders and transitions are drawn in `_draw()` from polygons and text against a 2560 by 1440 design box, so nothing goes soft at another resolution. The rules live in one `RefCounted` with no engine dependency past `Vector2i`, and the opponent plays at three depths, the deepest an alpha-beta search under a 60 ms budget.
 
 The README records the brief it was built from, the tool's own limits met along the way, and the asset licences.
 

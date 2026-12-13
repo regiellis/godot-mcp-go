@@ -115,8 +115,8 @@ func writeProjectFile(root, text string) error {
 // a warning: an unknown key here is harmless, since Godot keeps a setting it
 // does not recognise, but a missing one is a warning the harvest never sees.
 //
-// Read off Godot 4.7.2-rc (36a04fe52) on 2026-08-30: 52 settings, of which 49
-// are levels and three are not. 1 is warn and 2 is error, and the four keys
+// Read off Godot 4.8-stable (6b1d9928d) on 2026-12-13: 53 settings, of which 50
+// are levels and three are not. onready_with_cast is the one 4.8 added. 1 is warn and 2 is error, and the four keys
 // carrying 2 below are the ones the engine itself defaults to error. Writing 1
 // over those would quietly lower a project's severity during the port, which is
 // the opposite of what forcing warnings on is for, so they keep the level they
@@ -151,6 +151,7 @@ var gdscriptWarningLevels = map[string]string{
 	"missing_tool":                      "1",
 	"narrowing_conversion":              "1",
 	"native_method_override":            "2",
+	"onready_with_cast":                 "1",
 	"onready_with_export":               "2",
 	"property_used_as_function":         "1",
 	"redundant_await":                   "1",

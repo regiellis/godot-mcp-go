@@ -135,7 +135,7 @@ func _create_visual(params: Dictionary) -> Dictionary:
 	vs.mode = _SHADER_MODES[mode]
 
 	var made_dir := ensure_parent_dir(path)
-	var err := ResourceSaver.save(vs, path)
+	var err := save_resource(vs, path)
 	if err != OK:
 		return error_internal("Failed to save VisualShader: %s" % error_string(err))
 	notify_fs_changed(path)
@@ -397,7 +397,7 @@ func _refresh_loaded_shader(path: String, content: String) -> String:
 		# recompiles, and its resource_path stays intact. The old approach,
 		# a fresh Shader plus take_over_path, updated an object nothing
 		# referenced, while materials kept a now PATH-LESS stale copy that
-		# the next ResourceSaver.save() embedded into their .tres, silently
+		# the next save_resource() embedded into their .tres, silently
 		# detaching them from this file (found live 2026-08-01).
 		var shader := ResourceLoader.load(normalized) as Shader
 		if shader != null:

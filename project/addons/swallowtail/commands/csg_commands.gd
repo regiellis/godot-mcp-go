@@ -218,7 +218,7 @@ func _bake(params: Dictionary) -> Dictionary:
 		if not guard.is_empty():
 			return guard
 		var made_dir := ensure_parent_dir(mesh_path)
-		var err := ResourceSaver.save(mesh, mesh_path)
+		var err := save_resource(mesh, mesh_path)
 		if err != OK:
 			return error_internal("Failed to save mesh: %s" % error_string(err))
 		notify_fs_changed(mesh_path)

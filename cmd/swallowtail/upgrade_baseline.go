@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -56,12 +57,21 @@ type driveCapture struct {
 	Frames        int              `json:"frames,omitempty"`
 	Dir           string           `json:"dir"`
 	ExitCode      *int             `json:"exit_code,omitempty"`
+	// Launch is how the scenario's game came up, or failed to: launch's own
+	// result, the run log's ERROR lines included. Failure is set only when the
+	// game never bound its direct server.
+	Launch  *launchResult `json:"launch,omitempty"`
+	Failure string        `json:"failure,omitempty"`
 }
 
-// scenarioStep mirrors the step list test.run_scenario takes, so one file
-// serves the hand-run path and this one. assert steps are replayed as
-// measurements: the recorded value is what the delta table diffs, and whether
-// it satisfied an operator on the old build says nothing about the port.
+// scenarioStep is one step of a baseline drive. The drive format is baseline's
+// own, not test.run_scenario's: it borrows run_scenario's step types and the
+// keys it can replay over the game's direct channel, refuses the run_scenario
+// keys it cannot, and adds what a measurement needs (driveVariants lists every
+// key). assert steps are replayed as measurements: the recorded value is what
+// the delta table diffs, and whether it satisfied an operator on the old build
+// says nothing about the port, so expected and operator are accepted and not
+// judged.
 type scenarioStep struct {
 	Type        string   `json:"type"`
 	Seconds     float64  `json:"seconds"`
@@ -81,7 +91,7 @@ func runUpgradeBaseline(args []string) int {
 	fs := flag.NewFlagSet("upgrade baseline", flag.ContinueOnError)
 	project := fs.String("project", "", "Godot project dir (default: the project containing the cwd)")
 	oldGodot := fs.String("old-godot", "", "path to the binary the project was built in (required)")
-	scenario := fs.String("scenario", "", "JSON step list to replay, the same shape test run-scenario takes")
+	scenario := fs.String("scenario", "", "baseline drive to replay: a JSON step list in the format above")
 	frames := fs.Int("frames", 300, "frames to record when there is no scenario to replay")
 	timeout := fs.Duration("timeout", 5*time.Minute, "how long to let the drive run")
 	asJSON := fs.Bool("json", false, "emit the result as JSON instead of a human summary")
@@ -92,9 +102,22 @@ func runUpgradeBaseline(args []string) int {
 
 With --scenario it replays the step list over the game's own direct channel,
 which needs the swallowtail/runtime/direct_server project setting and a debug
-build. assert steps are replayed as measurements, so the value each one reads
-is recorded rather than judged; verify replays the identical file and diffs the
-two sets.
+build; verify replays the identical file and diffs the two sets.
+
+The drive is a JSON array of steps, or {"steps": [...]}. It borrows
+test run-scenario's step types but is not its format:
+  wait        seconds
+  input       action, pressed, strength, auto_release
+              or keycode, pressed, auto_release
+  assert      node_path, property or properties, expected, operator
+  measure     node_path, property or properties
+  screenshot  (no keys; baseline names each frame itself)
+assert is replayed as a measurement: the value is recorded, never judged, so
+expected and operator are accepted and ignored. measure and properties are
+baseline's own; run-scenario refuses them. A key or type not listed here,
+including run-scenario's wait-on-node, modifier keys, frame pacing, text assert
+and save_path, is refused before anything launches, with the step index and a
+did-you-mean.
 
 Without --scenario it records --frames frames with --write-movie at a fixed 60
 fps and quits, which gives a frame sequence to compare and the run log's own
@@ -123,6 +146,18 @@ bit-identically.`)
 // baseline and verify are the same drive under different binaries, which is
 // what makes their numbers comparable at all.
 func runUpgradeDrive(root, relDir, phase, bin, scenarioPath string, frames int, timeout time.Duration, asJSON, quiet bool) int {
+	// The drive file is checked before anything runs, Godot's --version
+	// included, so a typo costs nothing but the message.
+	var steps []scenarioStep
+	if scenarioPath != "" {
+		s, serr := readScenario(scenarioPath)
+		if serr != nil {
+			fmt.Fprintf(os.Stderr, "%s %v\n", ui.Err.Fail("error:"), serr)
+			return 2
+		}
+		steps = s
+	}
+
 	resolved, berr := resolveGodotBinary(bin)
 	if berr != nil {
 		fmt.Fprintf(os.Stderr, "%s %v\n", ui.Err.Fail("error:"), berr)
@@ -151,16 +186,6 @@ func runUpgradeDrive(root, relDir, phase, bin, scenarioPath string, frames int, 
 		Errors:        []any{},
 		LogErrors:     []engineLogEntry{},
 		Dir:           dir,
-	}
-
-	var steps []scenarioStep
-	if scenarioPath != "" {
-		s, serr := readScenario(scenarioPath)
-		if serr != nil {
-			fmt.Fprintf(os.Stderr, "%s %v\n", ui.Err.Fail("error:"), serr)
-			return 2
-		}
-		steps = s
 	}
 
 	// A game already serving this project would have its discovery file
@@ -223,23 +248,22 @@ func driveMovie(root, dir, bin, logPath string, frames int, timeout time.Duratio
 // driveScenario starts the game, replays the step list over the direct
 // channel, and reads the runtime errors back before quitting it.
 func driveScenario(root, dir, bin, logPath string, steps []scenarioStep, timeout time.Duration, capt *driveCapture) int {
-	pid, serr := spawnGodot(bin, root, logPath, gameArgs(root, gameRunOptions{}))
-	if serr != nil {
-		fmt.Fprintf(os.Stderr, "%s could not launch %s: %v\n", ui.Err.Fail("error:"), bin, serr)
+	launched, line, lerr := bringUpGame(root, bin, logPath, timeout)
+	if lerr != nil {
+		fmt.Fprintf(os.Stderr, "%s %v\n", ui.Err.Fail("error:"), lerr)
 		return 2
 	}
-	_ = pid
-
-	d := waitForGame(root, timeout)
-	if d == nil {
+	capt.Launch = &launched
+	if launched.Outcome != endRunning {
 		errs, _ := splitEngineLog(readEngineLog(logPath))
 		capt.LogErrors = orEmpty(errs)
-		fmt.Fprintf(os.Stderr, "%s the game's direct server did not bind; see %s\n", ui.Err.Fail("error:"), logPath)
+		capt.Failure = line
+		fmt.Fprintf(os.Stderr, "%s %s\n", ui.Err.Fail("error:"), line)
 		return 1
 	}
-	capt.Port = d.Port
+	capt.Port = launched.Port
 
-	game := &gameSession{port: d.Port, timeout: 60 * time.Second}
+	game := &gameSession{port: launched.Port, timeout: 60 * time.Second}
 	userDir, _ := client.GameUserDataDir(root)
 	deadline := time.Now().Add(timeout)
 
@@ -272,6 +296,41 @@ func driveScenario(root, dir, bin, logPath string, steps []scenarioStep, timeout
 		}
 	}
 	return 0
+}
+
+// bringUpGame starts the scenario's game under launch's own wait, so a
+// project.godot the engine cannot load ends the wait at once and stops the
+// game rather than sitting out the timeout with it left running. The caller
+// has already refused a live game, so the policy is always one spawn; the
+// game's direct-server discovery file stands in for the editor's verdict.
+func bringUpGame(root, bin, logPath string, timeout time.Duration) (launchResult, string, error) {
+	st := client.Status{Verdict: client.VerdictClosed}
+	base := launchResult{Verdict: st.Verdict, Log: logPath, ProjectPath: root, Subject: "game"}
+	var tc *trackedChild
+	defer func() {
+		if tc != nil {
+			tc.release()
+		}
+	}()
+	start := func() (launchChild, error) {
+		c, err := startTrackedGodot(bin, root, logPath, gameArgs(root, gameRunOptions{}))
+		if err != nil {
+			return nil, fmt.Errorf("could not launch %s: %w", bin, err)
+		}
+		tc = c
+		return c, nil
+	}
+	w := newLaunchWaiter(func() client.Status { return gameStatus(root) }, logPath, timeout)
+	return bringUp(actionSpawn, st, base, start, w)
+}
+
+// gameStatus reads the game's discovery file as a verdict: running once the
+// direct server has bound with a live pid, closed until then.
+func gameStatus(root string) client.Status {
+	if d, err := client.ReadGameDiscovery(root); err == nil && d.Port > 0 && client.PIDAlive(d.PID) {
+		return client.Status{Verdict: client.VerdictRunning, Port: d.Port, PID: d.PID}
+	}
+	return client.Status{Verdict: client.VerdictClosed}
 }
 
 // replayStep runs one scenario step against the running game.
@@ -399,31 +458,251 @@ func finishDrive(root, relDir, phase string, capt driveCapture, asJSON, quiet bo
 	return rc
 }
 
-// readScenario loads a step list, accepting either a bare JSON array or an
-// object with a steps key, which is how the same file feeds test run-scenario.
+// driveVariant is one shape of a baseline drive step: every key replayStep
+// reads for it. Key selects the variant when its type has more than one shape,
+// and test.run_scenario's matching row in _step_variants() requires the same
+// key. Shared keys are ones that row takes with the same meaning; Extra keys are
+// baseline's own. TestDriveSchemaMatchesRunScenario holds Shared, Extra and
+// driveNotReplayed against the addon's table, so the two cannot drift silently.
+type driveVariant struct {
+	Type   string
+	Key    string
+	Shared []string
+	Extra  []string
+}
+
+// driveVariants is the whole baseline drive format, in the order the docs give
+// it. measure is baseline's own type: an assert with nothing to judge.
+var driveVariants = []driveVariant{
+	{Type: "wait", Shared: []string{"seconds"}},
+	{Type: "input", Key: "action", Shared: []string{"action", "pressed", "strength", "auto_release"}},
+	{Type: "input", Key: "keycode", Shared: []string{"keycode", "pressed"}, Extra: []string{"auto_release"}},
+	{Type: "assert", Key: "node_path", Shared: []string{"node_path", "property", "expected", "operator"}, Extra: []string{"properties"}},
+	{Type: "measure", Key: "node_path", Extra: []string{"node_path", "property", "properties"}},
+	{Type: "screenshot"},
+}
+
+// driveNotReplayed are the keys test.run_scenario takes that baseline refuses,
+// because replayStep does not act on them: a wait on a node, modifier keys and
+// frame pacing, a text assert, and a save path (baseline names each frame
+// itself, so baseline and verify pair frames by name).
+var driveNotReplayed = map[string][]string{
+	"wait":       {"node_path", "timeout", "poll_frames"},
+	"input":      {"shift", "ctrl", "alt", "frame_delay", "consume_timeout"},
+	"assert":     {"text", "partial"},
+	"screenshot": {"save_path", "half_resolution"},
+}
+
+// driveStepTypes lists the step types in table order.
+func driveStepTypes() []string {
+	var out []string
+	for _, v := range driveVariants {
+		if !slices.Contains(out, v.Type) {
+			out = append(out, v.Type)
+		}
+	}
+	return out
+}
+
+// keys is every key the variant takes, type aside.
+func (v driveVariant) keys() []string {
+	return append(append([]string{}, v.Shared...), v.Extra...)
+}
+
+// readScenario loads a baseline drive: a bare JSON array of steps, or an object
+// whose only key is steps. Every step is checked against driveVariants before
+// anything launches, and every problem in the file is reported at once.
 func readScenario(path string) ([]scenarioStep, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("reading the scenario: %w", err)
 	}
-	trimmed := strings.TrimSpace(string(b))
-	if strings.HasPrefix(trimmed, "{") {
-		var wrapper struct {
-			Steps []scenarioStep `json:"steps"`
-		}
+	var raw []map[string]json.RawMessage
+	if strings.HasPrefix(strings.TrimSpace(string(b)), "{") {
+		var wrapper map[string]json.RawMessage
 		if jerr := json.Unmarshal(b, &wrapper); jerr != nil {
 			return nil, fmt.Errorf("parsing the scenario: %w", jerr)
 		}
-		return wrapper.Steps, nil
-	}
-	var steps []scenarioStep
-	if jerr := json.Unmarshal(b, &steps); jerr != nil {
+		for k := range wrapper {
+			if k != "steps" {
+				return nil, fmt.Errorf("%s: unknown top-level key %s%s; a baseline drive is a JSON array of steps or {\"steps\": [...]}",
+					path, quoteKey(k), didYouMean(k, []string{"steps"}))
+			}
+		}
+		if steps, ok := wrapper["steps"]; ok {
+			if jerr := json.Unmarshal(steps, &raw); jerr != nil {
+				return nil, fmt.Errorf("parsing the scenario's steps: %w", jerr)
+			}
+		}
+	} else if jerr := json.Unmarshal(b, &raw); jerr != nil {
 		return nil, fmt.Errorf("parsing the scenario: %w", jerr)
 	}
-	if len(steps) == 0 {
+	if len(raw) == 0 {
 		return nil, fmt.Errorf("%s has no steps", path)
 	}
+
+	steps := make([]scenarioStep, len(raw))
+	var problems []string
+	for i, fields := range raw {
+		if p := checkDriveStep(i, fields); p != "" {
+			problems = append(problems, p)
+			continue
+		}
+		obj, _ := json.Marshal(fields)
+		if jerr := json.Unmarshal(obj, &steps[i]); jerr != nil {
+			problems = append(problems, fmt.Sprintf("step %d: %v", i, jerr))
+		}
+	}
+	if len(problems) > 0 {
+		return nil, fmt.Errorf("%s is not a baseline drive (see upgrade baseline --help):\n  %s", path, strings.Join(problems, "\n  "))
+	}
 	return steps, nil
+}
+
+// checkDriveStep returns what is wrong with step i, or "" when baseline can
+// replay it exactly as written.
+func checkDriveStep(i int, fields map[string]json.RawMessage) string {
+	types := driveStepTypes()
+	rawType, ok := fields["type"]
+	if !ok {
+		return fmt.Sprintf("step %d has no type; baseline steps are: %s", i, strings.Join(types, ", "))
+	}
+	var typ string
+	if json.Unmarshal(rawType, &typ) != nil {
+		return fmt.Sprintf("step %d: type must be a string, one of %s", i, strings.Join(types, ", "))
+	}
+	if !slices.Contains(types, typ) {
+		return fmt.Sprintf("step %d: unknown step type %s%s; baseline steps are: %s",
+			i, quoteKey(typ), didYouMean(typ, types), strings.Join(types, ", "))
+	}
+	where := fmt.Sprintf("step %d (%s)", i, typ)
+
+	var shapes []driveVariant
+	for _, v := range driveVariants {
+		if v.Type == typ {
+			shapes = append(shapes, v)
+		}
+	}
+	v := shapes[0]
+	if len(shapes) > 1 {
+		var picked []driveVariant
+		var selectors []string
+		for _, s := range shapes {
+			selectors = append(selectors, s.Key)
+			if _, has := fields[s.Key]; has {
+				picked = append(picked, s)
+			}
+		}
+		if len(picked) != 1 {
+			return fmt.Sprintf("%s: an %s step takes exactly one of %s", where, typ, strings.Join(selectors, " or "))
+		}
+		v = picked[0]
+	}
+	accepted := v.keys()
+
+	keys := make([]string, 0, len(fields))
+	for k := range fields {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var problems []string
+	for _, k := range keys {
+		if k == "type" || slices.Contains(accepted, k) {
+			continue
+		}
+		var other string
+		for _, s := range shapes {
+			if s.Key != v.Key && slices.Contains(s.keys(), k) {
+				other = s.Key
+			}
+		}
+		switch {
+		case other != "":
+			problems = append(problems, fmt.Sprintf("%s applies to an %s step only with %s", quoteKey(k), typ, other))
+		case slices.Contains(driveNotReplayed[typ], k):
+			msg := fmt.Sprintf("%s is a test.run_scenario %s key that upgrade baseline does not replay", quoteKey(k), typ)
+			if typ == "screenshot" {
+				msg += " (baseline names each frame itself, so baseline and verify pair frames by name)"
+			}
+			problems = append(problems, msg)
+		default:
+			problems = append(problems, "unknown key "+quoteKey(k)+didYouMean(k, accepted))
+		}
+	}
+	if len(problems) > 0 {
+		return fmt.Sprintf("%s: %s; %s", where, strings.Join(problems, "; "), takesLine(typ, v))
+	}
+
+	if typ == "assert" || typ == "measure" {
+		_, hasPath := fields["node_path"]
+		_, hasOne := fields["property"]
+		_, hasMany := fields["properties"]
+		switch {
+		case !hasPath:
+			return fmt.Sprintf("%s: needs node_path; %s", where, takesLine(typ, v))
+		case hasOne == hasMany:
+			return fmt.Sprintf("%s: takes property or properties, exactly one; %s", where, takesLine(typ, v))
+		}
+	}
+	return ""
+}
+
+// takesLine names the keys a step of this shape accepts.
+func takesLine(typ string, v driveVariant) string {
+	keys := v.keys()
+	if len(keys) == 0 {
+		return "a " + typ + " step takes no keys besides type"
+	}
+	shape := "a " + typ + " step"
+	if v.Key != "" && typ == "input" {
+		shape = "an input step with " + v.Key
+	}
+	return shape + " takes: " + strings.Join(keys, ", ")
+}
+
+func quoteKey(k string) string { return "'" + k + "'" }
+
+// didYouMean is the router's hint, in its words: the closest candidate by
+// Godot's String.similarity at 0.4 or above, else nothing.
+func didYouMean(word string, candidates []string) string {
+	best, score := "", 0.0
+	for _, c := range candidates {
+		if s := stringSimilarity(word, c); s > score {
+			best, score = c, s
+		}
+	}
+	if score < 0.4 {
+		return ""
+	}
+	return " (did you mean " + quoteKey(best) + "?)"
+}
+
+// stringSimilarity is Godot's String.similarity (Sorensen-Dice over bigrams),
+// which the addon's did-you-mean uses, so a typo gets the same suggestion from
+// the CLI as from test.run_scenario.
+func stringSimilarity(a, b string) float64 {
+	if a == b {
+		return 1
+	}
+	ra, rb := []rune(a), []rune(b)
+	if len(ra) < 2 || len(rb) < 2 {
+		return 0
+	}
+	bigrams := func(r []rune) []string {
+		out := make([]string, len(r)-1)
+		for i := range out {
+			out[i] = string(r[i : i+2])
+		}
+		return out
+	}
+	sa, sb := bigrams(ra), bigrams(rb)
+	inter := 0
+	for _, x := range sa {
+		if slices.Contains(sb, x) {
+			inter++
+		}
+	}
+	return 2 * float64(inter) / float64(len(sa)+len(sb))
 }
 
 // copyFileTo copies the game's saved frame out of its user data dir and into

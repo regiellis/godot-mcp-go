@@ -12,14 +12,15 @@ package main
 // receiver's type decides whether it is correct, and a .gd file is exactly the
 // place that type is not written down.
 //
-// Confirmed against Godot 4.7.2-rc (36a04fe52) on 2026-08-30 with:
+// Confirmed against Godot 4.7.2-rc (36a04fe52) on 2026-08-30, and again on
+// 4.8-stable (6b1d9928d) on 2026-12-13, with:
 //
 //	swallowtail engine class-info --class TileMap --filter layer
 //	swallowtail engine class-info --class TileMapLayer
 //	swallowtail engine class-info --class GDExtension
 //	swallowtail engine search --query close_library
 //
-// TileMap still carries all 22 of its per-layer methods in 4.7 and TileMapLayer
+// TileMap still carries all 22 of its per-layer methods in 4.8 and TileMapLayer
 // carries none of them; the settings they reached are plain Node2D properties
 // on the new node. GDExtension is down to get_minimum_library_initialization_level
 // and is_library_open, and close_library returns nothing anywhere in ClassDB.
@@ -35,11 +36,11 @@ type renameRule struct {
 }
 
 // renameTable holds what the craft doc's breakage table justifies for the
-// supported 4.3-to-4.7 range. It is deliberately short: an entry that cannot be
+// supported 4.3-to-4.8 range. It is deliberately short: an entry that cannot be
 // confirmed against the live ClassDB does not belong in it.
 var renameTable = []renameRule{
 	// 4.3 deprecated TileMap for one TileMapLayer per layer. Every method
-	// below exists on TileMap in 4.7 and on TileMapLayer not at all.
+	// below exists on TileMap in 4.8 and on TileMapLayer not at all.
 	{Search: "get_layers_count(", Since: "4.3", Class: "TileMap",
 		Detail: "TileMapLayer has no layer list; each layer is its own node"},
 	{Search: "add_layer(", Since: "4.3", Class: "TileMap",
@@ -110,6 +111,16 @@ var renameTable = []renameRule{
 		Detail: "removed from GDExtension in 4.3; the addon needs a rebuild by its author"},
 	{Search: "open_library(", Since: "4.3", Class: "GDExtension",
 		Detail: "removed from GDExtension in 4.3; the addon needs a rebuild by its author"},
+
+	// 4.8 changes that compile clean and do nothing, which is why they are here:
+	// the compiler reports the rest of what 4.8 broke, such as Image.compress
+	// refusing an ASTCFormat and a script press() on a BaseButton.
+	{Search: "func _enter_world(", Since: "4.8", Class: "Node3D",
+		Detail: "4.8 never calls it; handle NOTIFICATION_ENTER_WORLD in _notification instead"},
+	{Search: "func _exit_world(", Since: "4.8", Class: "Node3D",
+		Detail: "4.8 never calls it; handle NOTIFICATION_EXIT_WORLD in _notification instead"},
+	{Search: "get_editor_main_screen(", Since: "4.8", Class: "EditorInterface",
+		Detail: "deprecated in 4.8, where main screens are docks and this returns an empty container"},
 }
 
 // fixableRenames returns the table entries carrying a mechanical rewrite, which

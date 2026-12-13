@@ -93,6 +93,36 @@ tasks:
     cmds:
       - "{{.GODOT}} --headless --path project --script ../scripts/test-http-failures.gd"
 
+  test:resource-ids:
+    desc: Random ids for new resources, checked across two editor processes saving one scene (no editor required)
+    cmds:
+      - "{{.GODOT}} --headless --path project --script ../scripts/test-resource-ids.gd"
+
+  test:ws:idle:
+    desc: Isolated WebSocket idle-reap test, busy peer kept and silent peer reaped (no editor required)
+    cmds:
+      - "{{.GODOT}} --headless --path project --script ../scripts/test-ws-idle.gd"
+
+  test:ws:events:
+    desc: Isolated pushed-events test, subscribe/unsubscribe, delivery to subscribers only, dropped counter, idle-reap exemption (no editor required)
+    cmds:
+      - "{{.GODOT}} --headless --path project --script ../scripts/test-ws-events.gd"
+
+  test:wire:json:
+    desc: Isolated wire-hygiene test, control characters escaped in every frame, null params and non-string methods answered (no editor required)
+    cmds:
+      - "{{.GODOT}} --headless --path project --script ../scripts/test-wire-json.gd"
+
+  test:runtime-eval:
+    desc: runtime.eval against the real game-side handler, await and return values (no editor; stop this checkout's game first)
+    cmds:
+      - "{{.GODOT}} --headless --path project --script ../scripts/test-runtime-eval.gd"
+
+  test:run-script:
+    desc: editor.run_script against the real editor-side handler, await, return values, re-indent and line rebasing (no editor; ~30 s)
+    cmds:
+      - "{{.GODOT}} --headless --path project --script ../scripts/test-run-script.gd"
+
   eval:
     desc: "Run eval scenario checks against a live project (e.g. task eval -- -Project <dir> -Scenario 00-smoke)"
     cmds:

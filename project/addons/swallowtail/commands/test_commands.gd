@@ -5,6 +5,8 @@ extends "res://addons/swallowtail/commands/base_command.gd"
 ## assertions via file-based IPC with the MCPGameInspector autoload. Requires a
 ## scene to be playing (scene.play). Node paths are relative to the running root.
 
+const KeyNames := preload("res://addons/swallowtail/utils/key_names.gd")
+
 
 func get_commands() -> Dictionary:
 	return {
@@ -36,7 +38,7 @@ func _run_scenario(params: Dictionary, operation: Dictionary = {}) -> Dictionary
 	for i in steps.size():
 		var problems := _step_errors(steps[i])
 		if not problems.is_empty():
-			return error(-32602, "Invalid scenario step %d: %s" % [i, "; ".join(problems)], {"step": i, "problems": problems})
+			return _step_refusal(i, steps[i], problems)
 
 	var scene_path := optional_string(params, "scene_path")
 
@@ -131,6 +133,10 @@ func _run_scenario(params: Dictionary, operation: Dictionary = {}) -> Dictionary
 
 
 ## The published JSON Schema and preflight share the same variant definitions.
+## This is the hand-kept step table: scripts/lib/audit_params.py parses it and
+## fails `task check` when a step executor (_execute_*_step, dispatched from
+## _run_scenario's match) reads a key the table omits, or the table declares one
+## no executor reads. Add a step key here and in its executor in the same edit.
 func _step_variants() -> Array:
 	var text := {"type": "string", "minLength": 1}
 	var boolean := {"type": "boolean"}
@@ -187,6 +193,12 @@ func _step_errors(step: Variant) -> Array:
 			if rule.has("enum") and value not in rule.enum:
 				problems.append("'%s' must be one of %s" % [key, rule.enum])
 		if problems.is_empty():
+			# The input hop is one-way, so a key the game cannot resolve has to be
+			# refused here: past the write it would be injected as KEY_NONE.
+			if step.has("keycode"):
+				var check := KeyNames.resolve(str(step.keycode))
+				if not check["ok"]:
+					return [check["message"]]
 			if step.has("save_path"):
 				var guard := guard_project_path(step.save_path)
 				if not guard.is_empty():
@@ -195,6 +207,80 @@ func _step_errors(step: Variant) -> Array:
 		if alternatives.is_empty() or problems.size() < alternatives.size():
 			alternatives = problems
 	return alternatives if not alternatives.is_empty() else ["Missing or unknown type; expected input, wait, assert, or screenshot"]
+
+
+## The step types the table declares, in table order.
+func _step_types() -> Array:
+	var out: Array = []
+	for schema: Dictionary in _step_variants():
+		var t: String = schema.properties.type.enum[0]
+		if t not in out:
+			out.append(t)
+	return out
+
+
+## Every key some variant of `step_type` accepts, `type` aside.
+func _step_keys(step_type: String) -> Array:
+	var out: Array = []
+	for schema: Dictionary in _step_variants():
+		if step_type not in schema.properties.type.enum:
+			continue
+		for key in schema.properties:
+			if key != "type" and key not in out:
+				out.append(key)
+	return out
+
+
+## The router's did-you-mean (command_router._reject_unknown_params):
+## String.similarity, best match at 0.4 or above, else "".
+func _closest(word: String, candidates: Array) -> String:
+	var best := ""
+	var best_score := 0.0
+	for c in candidates:
+		var score := word.similarity(str(c))
+		if score > best_score:
+			best_score = score
+			best = str(c)
+	return best if best_score >= 0.4 else ""
+
+
+## The -32602 refusal for step `i`. A key no variant of the step's type accepts,
+## or a type the table does not have, gets the router's unknown-param shape
+## (unknown_params, a did-you-mean unknown_params_hint, declared_params; or the
+## unknown_step_type trio), so a typo one layer down reads like one at the top.
+## Every refusal keeps `step` and `problems`, which eval 07 and older callers read.
+func _step_refusal(i: int, step: Variant, problems: Array) -> Dictionary:
+	var data := {"step": i, "problems": problems}
+	if step is Dictionary and (step as Dictionary).has("type"):
+		var types := _step_types()
+		var t := str(step["type"])
+		if t not in types:
+			var guess := _closest(t, types)
+			data["unknown_step_type"] = t
+			data["unknown_step_type_hint"] = ("'%s' is not a test.run_scenario step type. Did you mean '%s'?" % [t, guess]) if not guess.is_empty() \
+				else ("'%s' is not a test.run_scenario step type (expected one of %s)" % [t, ", ".join(types)])
+			data["declared_step_types"] = types
+			return error(-32602, "Unknown step type for test.run_scenario step %d: '%s'" % [i, t], data)
+		var declared := _step_keys(t)
+		var unknown: Array = []
+		var hints: Array = []
+		for key in step:
+			var k := str(key)
+			if k == "type" or k in declared:
+				continue
+			unknown.append(k)
+			var guess := _closest(k, declared)
+			if guess.is_empty():
+				hints.append("'%s' is not a test.run_scenario %s step param (see test.run_scenario --help)" % [k, t])
+			else:
+				hints.append("'%s' is not a test.run_scenario %s step param. Did you mean '%s'?" % [k, t, guess])
+		if not unknown.is_empty():
+			data["step_type"] = t
+			data["unknown_params"] = unknown
+			data["unknown_params_hint"] = "; ".join(hints)
+			data["declared_params"] = declared
+			return error(-32602, "Unknown param(s) for test.run_scenario step %d (%s): %s" % [i, t, ", ".join(unknown)], data)
+	return error(-32602, "Invalid scenario step %d: %s" % [i, "; ".join(problems)], data)
 
 
 func _assert_node_state(params: Dictionary) -> Dictionary:
@@ -314,7 +400,7 @@ func _run_stress_test(params: Dictionary) -> Dictionary:
 	var batches_skipped := 0
 	var start_time := Time.get_ticks_msec()
 	var duration_ms := int(duration * 1000.0)
-	var input_path := get_game_user_dir() + "/mcp_input_commands"
+	var input_path := game_ipc_path("mcp_input_commands")
 
 	while Time.get_ticks_msec() - start_time < duration_ms:
 		if not EditorInterface.is_playing_scene():
@@ -436,7 +522,7 @@ func _execute_input_step(step: Dictionary, operation: Dictionary = {}) -> Dictio
 	else:
 		return {"error": "Input step requires 'action' or 'keycode'"}
 
-	var path := get_game_user_dir() + "/mcp_input_commands"
+	var path := game_ipc_path("mcp_input_commands")
 	var wait_sec := float(step.get("consume_timeout", 2.0))
 
 	# The input channel is ONE file slot and FileAccess.WRITE truncates it, so two
@@ -589,73 +675,13 @@ func _execute_assert_step(step: Dictionary) -> Dictionary:
 
 # --- File IPC ---------------------------------------------------------------
 
+## The shared hop (base_command.send_game_command), so scenario steps queue
+## behind other callers' runtime.* calls instead of racing them for the one
+## response file. A timeout never presses the debugger's Continue button: that
+## hid a break the caller never asked to release and let the freed command's
+## late reply be read as this one's answer.
 func _send_game_command(command: String, params: Dictionary = {}, timeout_sec: float = 5.0) -> Dictionary:
-	if not EditorInterface.is_playing_scene():
-		return error(-32000, "No scene is currently playing", {"suggestion": "Use scene.play first"})
-	var no_autoload := game_autoload_error("MCPGameInspector")
-	if not no_autoload.is_empty():
-		return no_autoload
-
-	var user_dir := get_game_user_dir()
-	var request_path := user_dir + "/mcp_game_request"
-	var response_path := user_dir + "/mcp_game_response"
-
-	if FileAccess.file_exists(response_path):
-		DirAccess.remove_absolute(response_path)
-
-	var request_id := next_game_request_id()
-	var req := FileAccess.open(request_path, FileAccess.WRITE)
-	if req == null:
-		return error_internal("Could not create game request file")
-	req.store_string(JSON.stringify({"command": command, "params": params, "_id": request_id}))
-	req.close()
-
-	var attempts := int(timeout_sec / 0.1)
-	var text := ""
-	var unreadable := false
-	while attempts > 0:
-		await get_tree().create_timer(0.1).timeout
-		if FileAccess.file_exists(response_path):
-			# Shared tolerant read (base_command): the response file can be locked
-			# for an instant after the game renames it into place.
-			var read: Array = await read_game_response(response_path)
-			DirAccess.remove_absolute(response_path)
-			var body := String(read[0])
-			if body.strip_edges().is_empty():
-				unreadable = true
-				break
-			# A response carrying a different id answers an EARLIER request the game
-			# finished late. It is not this call's answer, so drop it and keep waiting.
-			if is_stale_game_response(body, request_id):
-				attempts -= 1
-				continue
-			text = body
-			break
-		if not EditorInterface.is_playing_scene():
-			if FileAccess.file_exists(request_path):
-				DirAccess.remove_absolute(request_path)
-			return error(-32000, "Game stopped during command execution")
-		attempts -= 1
-
-	if unreadable:
-		return error_internal("Could not read game response file (%s)" % response_path)
-	if text.is_empty():
-		# A debugger break is the usual cause, and game_timeout_error names it and
-		# points at debug.resume. This path used to press the debugger's Continue
-		# button itself: it hid a break the caller never asked to release, matched
-		# the button by its localized tooltip, and let the freed command's late
-		# reply be read as this one's answer.
-		if FileAccess.file_exists(request_path):
-			DirAccess.remove_absolute(request_path)
-		return game_timeout_error(timeout_sec)
-
-	var parsed: Variant = JSON.parse_string(text)
-	if not parsed is Dictionary:
-		return error_internal("Invalid response JSON from game")
-	(parsed as Dictionary).erase("_id")
-	if parsed.has("error"):
-		return error(-32000, str(parsed["error"]))
-	return success(parsed)
+	return await send_game_command(command, params, timeout_sec)
 
 
 func _count_log_errors() -> int:
@@ -677,7 +703,7 @@ func get_command_docs() -> Dictionary:
 		"test.run_scenario": {
 			"description": "Run a scripted scenario against the playing game: a sequence of --steps (input/wait/assert/screenshot) driven over file IPC. Optionally (re)starts the scene first. Requires a playing scene. An 'input' step with an action and pressed true is RELEASED in the same batch unless it sets auto_release false, so a hold-then-wait needs that flag or it runs as a one-frame tap; a step that auto-released reports auto_released true. Each input step waits for the game to read its payload before the next step runs and reports consumed true or false, so adjacent steps no longer overwrite each other.",
 			"params": [
-				doc_param("steps", "Array", true, "Non-empty JSON array of step objects, each with a 'type': 'input' ({action|keycode, pressed, strength, frame_delay, auto_release, consume_timeout}), 'wait' ({seconds} or {node_path, timeout}), 'assert' ({text} or {node_path, property, expected, operator}), or 'screenshot' ({save_path, half_resolution}). A screenshot step with save_path has the GAME write the PNG there (user:// is the game's user-data dir) and reports save_path plus the written width/height; without one the capture is discarded and the step reports saved false. half_resolution defaults false when saving (a saved PNG is evidence, so downscaling is opt-in) and true for the discarded capture. All steps are prevalidated before playback or input." ).merged({"schema": {"type": "array", "minItems": 1, "items": {"oneOf": _step_variants()}}}),
+				doc_param("steps", "Array", true, "Non-empty JSON array of step objects, each with a 'type': 'input' ({action, pressed, strength, auto_release, frame_delay, consume_timeout} or {keycode, pressed, shift, ctrl, alt, frame_delay, consume_timeout}), 'wait' ({seconds} or {node_path, timeout, poll_frames}), 'assert' ({text, partial} or {node_path, property, expected, operator}), or 'screenshot' ({save_path, half_resolution}). A keycode step's key name must resolve (the same rule as input.key), checked in the same preflight. A screenshot step with save_path has the GAME write the PNG there (user:// is the game's user-data dir) and reports save_path plus the written width/height; without one the capture is discarded and the step reports saved false. half_resolution defaults false when saving (a saved PNG is evidence, so downscaling is opt-in) and true for the discarded capture. All steps are prevalidated before playback or input: a key the step's type does not take, or an unknown type, is refused with -32602 in the router's unknown-param shape (unknown_params, a did-you-mean hint, declared_params) plus the zero-based step." ).merged({"schema": {"type": "array", "minItems": 1, "items": {"oneOf": _step_variants()}}}),
 				doc_param("scene_path", "String", false, "'main', 'current', or a scene file path to (re)start before running; omit to use the already-playing scene."),
 			],
 		},

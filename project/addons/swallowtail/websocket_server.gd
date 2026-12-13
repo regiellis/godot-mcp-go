@@ -2,6 +2,7 @@
 extends Node
 
 const Identity = preload("res://addons/swallowtail/identity.gd")
+const JsonWire := preload("res://addons/swallowtail/utils/json_wire.gd")
 
 ## WebSocket server hosted inside the editor. Listens on 127.0.0.1:<port>,
 ## accepts multiple concurrent clients, and dispatches JSON-RPC 2.0 requests
@@ -21,17 +22,37 @@ const INBOUND_BUFFER := 1 * 1024 * 1024     # 1MB, since requests are small JSON
 const OUTBOUND_BUFFER := 16 * 1024 * 1024   # 16MB, since responses can be large (screenshots)
 const MAX_PEERS := 16                        # cap concurrent clients to bound memory
 const CONNECT_TIMEOUT := 5.0                 # drop peers stuck mid-handshake
-const IDLE_TIMEOUT := 120.0                  # reap dead/half-open peers (longer than any command)
+const IDLE_TIMEOUT := 120.0                  # reap dead/half-open peers with no request pending
 const RESUME_GAP_MS := 15000                 # frame gap this large ⇒ host slept/suspended
                                              # (well above any heavy synchronous command)
+## Pushed events (events.subscribe). Transport-level: handled here, before the
+## router, so they are not commands and engine.commands does not list them.
+const EVENT_TOPICS := ["activity", "calls", "game"]
 const DISCOVERY_PATH := "res://.godot/swallowtail.json"
 const LEGACY_DISCOVERY_PATH := "res://.godot/godot-mcp.json"
 
 var _tcp := TCPServer.new()
-var _peers: Array = []  # each: {"ws": WebSocketPeer, "age": float, "idle": float}
+var _peers: Array = []  # each: {"ws": WebSocketPeer, "age": float, "idle": float, "in_flight": int, "counted": bool,
+                        #        "topics": {topic: true}, "queue": [[topic, params, text]], "dropped": int}
 var _port: int = DEFAULT_PORT
 var _running: bool = false
 var _last_tick: int = 0
+
+## Per-peer bound on queued notifications. A peer that reads too slowly loses the
+## OLDEST ones, and the next notification it gets carries "dropped": N. Vars, not
+## consts, so the isolated test can shrink them.
+var event_queue_max: int = 256
+## Stop writing a peer's queue while this much is still unsent in its socket.
+var event_backpressure_bytes: int = 1024 * 1024
+## Ping a subscribed peer this often (engines with WebSocketPeer heartbeats), so
+## a client that vanished without a close is dropped when the pong never comes.
+var event_heartbeat: float = 30.0
+## Play-state source for events/game, set by the plugin to
+## EditorInterface.is_playing_scene. Empty (no game events) outside the editor.
+var play_state: Callable = Callable()
+var _topic_counts: Dictionary = {}  # topic -> subscribed peers, so a publish
+                                    # with no subscriber returns before any work
+var _last_playing: bool = false
 
 
 func start() -> void:
@@ -56,6 +77,7 @@ func stop() -> void:
 	for p in _peers:
 		(p["ws"] as WebSocketPeer).close(1000, "Editor shutting down")
 	_peers.clear()
+	_topic_counts.clear()
 	if _tcp.is_listening():
 		_tcp.stop()
 	_remove_discovery()
@@ -72,6 +94,7 @@ func _relisten() -> void:
 		if p["counted"] and command_router:
 			command_router.note_connection(-1)
 	_peers.clear()
+	_topic_counts.clear()
 	if _tcp.is_listening():
 		_tcp.stop()
 
@@ -133,11 +156,21 @@ func _process(delta: float) -> void:
 		ws.inbound_buffer_size = INBOUND_BUFFER
 		ws.outbound_buffer_size = OUTBOUND_BUFFER
 		if ws.accept_stream(conn) == OK:
-			_peers.append({"ws": ws, "age": 0.0, "idle": 0.0, "counted": false})
+			_peers.append({"ws": ws, "age": 0.0, "idle": 0.0, "in_flight": 0, "counted": false,
+				"topics": {}, "queue": [], "dropped": 0})
+
+	if play_state.is_valid() and int(_topic_counts.get("game", 0)) > 0:
+		_check_play_state()
 
 	# Poll each peer; read complete text frames and dispatch. Reap peers stuck
 	# mid-handshake and dead/half-open peers (no traffic for IDLE_TIMEOUT) so a
-	# Ctrl+C'd or killed client can't leak a 16MB peer forever.
+	# Ctrl+C'd or killed client can't leak a 16MB peer forever. A peer with a
+	# request still running is never idle: the client sends nothing while it
+	# waits, so reaping on silence alone cut every command past 120 s short.
+	# A subscribed peer is never idle either: it listens and sends nothing. That
+	# exemption holds only while the socket is OPEN, and a subscribed peer is
+	# pinged every event_heartbeat (4.4+), so a client that vanished without a
+	# close still drops out when the pong never comes or the write fails.
 	var still_open: Array = []
 	for p in _peers:
 		var ws: WebSocketPeer = p["ws"]
@@ -152,9 +185,11 @@ func _process(delta: float) -> void:
 				if command_router:
 					command_router.note_connection(1)
 			while ws.get_available_packet_count() > 0:
-				_dispatch(ws, ws.get_packet().get_string_from_utf8())
+				_dispatch(p, ws.get_packet().get_string_from_utf8())
 				p["idle"] = 0.0
-			if p["idle"] > IDLE_TIMEOUT:
+			if not (p["queue"] as Array).is_empty():
+				_flush(p)
+			if p["idle"] > IDLE_TIMEOUT and int(p["in_flight"]) == 0 and (p["topics"] as Dictionary).is_empty():
 				ws.close(4000, "Idle timeout")
 			else:
 				keep = true
@@ -163,12 +198,16 @@ func _process(delta: float) -> void:
 		# STATE_CLOSING / STATE_CLOSED peers are dropped.
 		if keep:
 			still_open.append(p)
-		elif p["counted"] and command_router:
-			command_router.note_connection(-1)
+		else:
+			# The subscription dies with the peer.
+			_set_topics(p, {})
+			if p["counted"] and command_router:
+				command_router.note_connection(-1)
 	_peers = still_open
 
 
-func _dispatch(ws: WebSocketPeer, text: String) -> void:
+func _dispatch(peer: Dictionary, text: String) -> void:
+	var ws: WebSocketPeer = peer["ws"]
 	var json := JSON.new()
 	if json.parse(text) != OK:
 		_send(ws, null, null, {"code": -32700, "message": "Parse error"})
@@ -180,27 +219,49 @@ func _dispatch(ws: WebSocketPeer, text: String) -> void:
 
 	var req: Dictionary = msg
 	var id: Variant = req.get("id")
-	var method: String = req.get("method", "")
-	var params: Dictionary = req.get("params", {})
-
-	if method.is_empty():
-		_send(ws, id, null, {"code": -32600, "message": "Missing method"})
+	# Typed assignments straight from the request raised a script error on a
+	# non-string method or `"params": null`, and the caller got no answer at all.
+	var raw_method: Variant = req.get("method", "")
+	if not raw_method is String or (raw_method as String).is_empty():
+		_send(ws, id, null, {"code": -32600, "message": "Missing method" if raw_method is String else "method must be a string"})
+		return
+	var method: String = raw_method
+	var raw_params: Variant = req.get("params", {})
+	if raw_params == null:
+		raw_params = {}
+	if not raw_params is Dictionary:
+		_send(ws, id, null, {"code": -32602, "message": "params must be an object, got %s" % type_string(typeof(raw_params))})
+		return
+	var params: Dictionary = raw_params
+	# Transport-level, answered here and never routed: a subscription belongs to
+	# this connection, which the router cannot see.
+	if method == "events.subscribe" or method == "events.unsubscribe":
+		_handle_events(peer, id, method, params)
 		return
 	if not command_router:
 		_send(ws, id, null, {"code": -32603, "message": "No command router"})
 		return
 
-	_execute.call_deferred(ws, id, method, params)
+	# Counted from here, not from _execute, so the deferral gap is covered too.
+	peer["in_flight"] = int(peer["in_flight"]) + 1
+	_execute.call_deferred(peer, id, method, params)
 
 
-func _execute(ws: WebSocketPeer, id: Variant, method: String, params: Dictionary) -> void:
+func _execute(peer: Dictionary, id: Variant, method: String, params: Dictionary) -> void:
+	await _run_request(peer["ws"], id, method, params)
+	peer["in_flight"] = int(peer["in_flight"]) - 1
+	# Silence is measured from the last reply, not from the request.
+	peer["idle"] = 0.0
+
+
+func _run_request(ws: WebSocketPeer, id: Variant, method: String, params: Dictionary) -> void:
 	# The peer may have closed while the call was deferred.
 	if ws.get_ready_state() != WebSocketPeer.STATE_OPEN:
 		return
 	var operation := {"cancelled": func() -> bool: return ws.get_ready_state() != WebSocketPeer.STATE_OPEN,
 		"progress": func(done: int, total: int, message: String) -> void:
 			if ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
-				ws.send_text(JSON.stringify({"jsonrpc": "2.0", "method": "godot/progress", "params": {"progress": done, "total": total, "message": message}}))}
+				ws.send_text(JsonWire.stringify({"jsonrpc": "2.0", "method": "godot/progress", "params": {"progress": done, "total": total, "message": message}}))}
 	var result: Dictionary = await command_router.execute(method, params, operation)
 	# A command can span several frames; the client may have gone since.
 	if ws.get_ready_state() != WebSocketPeer.STATE_OPEN:
@@ -217,7 +278,185 @@ func _send(ws: WebSocketPeer, id: Variant, result: Variant, err: Variant) -> voi
 		resp["error"] = err
 	else:
 		resp["result"] = result if result != null else {}
-	ws.send_text(JSON.stringify(resp))
+	ws.send_text(JsonWire.stringify(resp))
+
+
+# --- Pushed events -------------------------------------------------------------
+
+## events.subscribe {topics?} replaces the peer's set (omitted means every
+## topic); events.unsubscribe {topics?} removes from it (omitted means all).
+## Both answer {topics: [the peer's set], available: [every topic]}. An unknown
+## topic or param refuses the whole call with -32602 and changes nothing.
+func _handle_events(peer: Dictionary, id: Variant, method: String, raw_params: Variant) -> void:
+	var ws: WebSocketPeer = peer["ws"]
+	if raw_params == null:
+		raw_params = {}
+	if not raw_params is Dictionary:
+		_send(ws, id, null, {"code": -32602, "message": "%s params must be an object" % method})
+		return
+	var params: Dictionary = raw_params
+	var unknown_params: Array = []
+	for key in params:
+		if str(key) != "topics":
+			unknown_params.append(str(key))
+	if not unknown_params.is_empty():
+		var hints: Array = []
+		for k: String in unknown_params:
+			if k.similarity("topics") >= 0.4:
+				hints.append("'%s' is not a %s param. Did you mean 'topics'?" % [k, method])
+			else:
+				hints.append("'%s' is not a %s param (it takes only topics)" % [k, method])
+		_send(ws, id, null, {"code": -32602,
+			"message": "Unknown param(s) for %s: %s" % [method, ", ".join(unknown_params)],
+			"data": {"unknown_params": unknown_params, "unknown_params_hint": "; ".join(hints), "declared_params": ["topics"]}})
+		return
+
+	var named: Array = EVENT_TOPICS.duplicate()
+	if params.has("topics") and params["topics"] != null:
+		var topics: Variant = params["topics"]
+		if not topics is Array:
+			_send(ws, id, null, {"code": -32602, "message": "topics must be an array of topic names (available: %s)" % ", ".join(EVENT_TOPICS),
+				"data": {"available": EVENT_TOPICS}})
+			return
+		named = []
+		var unknown: Array = []
+		var hints: Array = []
+		for t in topics:
+			var name := str(t)
+			if not t is String or not EVENT_TOPICS.has(name):
+				unknown.append(name)
+				hints.append(_topic_hint(name))
+			elif not named.has(name):
+				named.append(name)
+		if not unknown.is_empty():
+			_send(ws, id, null, {"code": -32602,
+				"message": "Unknown event topic(s): %s" % ", ".join(unknown),
+				"data": {"unknown_topics": unknown, "unknown_topics_hint": "; ".join(hints), "available": EVENT_TOPICS}})
+			return
+
+	var before: Dictionary = peer["topics"]
+	var after: Dictionary = {}
+	if method == "events.subscribe":
+		for t: String in named:
+			after[t] = true
+	else:
+		after = before.duplicate()
+		for t: String in named:
+			after.erase(t)
+	var newly_game := after.has("game") and not before.has("game")
+	# Settle the play state for the peers already watching before this one joins,
+	# so a change in this very frame reaches them rather than being absorbed here.
+	if newly_game and play_state.is_valid() and int(_topic_counts.get("game", 0)) > 0:
+		_check_play_state()
+	_set_topics(peer, after)
+	var listed: Array = []
+	for t: String in EVENT_TOPICS:
+		if after.has(t):
+			listed.append(t)
+	_send(ws, id, {"topics": listed, "available": EVENT_TOPICS}, null)
+	# A new game subscriber learns the current state once, then only changes.
+	if newly_game and play_state.is_valid():
+		_last_playing = bool(play_state.call())
+		_enqueue(peer, "game", {"playing": _last_playing}, "")
+		_flush(peer)
+
+
+func _topic_hint(name: String) -> String:
+	var best := ""
+	var best_score := 0.0
+	for t: String in EVENT_TOPICS:
+		var score: float = name.similarity(t)
+		if score > best_score:
+			best_score = score
+			best = t
+	if best_score >= 0.4:
+		return "'%s' is not an event topic. Did you mean '%s'?" % [name, best]
+	return "'%s' is not an event topic (available: %s)" % [name, ", ".join(EVENT_TOPICS)]
+
+
+## Swap a peer's topic set, keeping the per-topic subscriber counts true. An
+## emptied set also drops anything still queued for the peer.
+func _set_topics(peer: Dictionary, topics: Dictionary) -> void:
+	for t in (peer["topics"] as Dictionary):
+		_topic_counts[t] = maxi(0, int(_topic_counts.get(t, 0)) - 1)
+	for t in topics:
+		_topic_counts[t] = int(_topic_counts.get(t, 0)) + 1
+	peer["topics"] = topics
+	if topics.is_empty():
+		(peer["queue"] as Array).clear()
+		peer["dropped"] = 0
+	var ws: WebSocketPeer = peer["ws"]
+	if ws.has_method("set_heartbeat_interval") and ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
+		ws.call("set_heartbeat_interval", 0.0 if topics.is_empty() else event_heartbeat)
+
+
+## Push one event to every peer subscribed to `topic`. Returns before building
+## anything when nobody is subscribed.
+func publish_event(topic: String, params: Dictionary) -> void:
+	if int(_topic_counts.get(topic, 0)) == 0:
+		return
+	var text := ""
+	for p in _peers:
+		if not (p["topics"] as Dictionary).has(topic):
+			continue
+		if (p["ws"] as WebSocketPeer).get_ready_state() != WebSocketPeer.STATE_OPEN:
+			continue
+		if text.is_empty():
+			text = _notification_text(topic, params)
+		_enqueue(p, topic, params, text)
+		_flush(p)
+
+
+## One editor.activity entry, from activity_log's `recorded` signal.
+func publish_activity(entry: Dictionary) -> void:
+	publish_event("activity", entry)
+
+
+## One routed call, from command_router's `call_recorded` signal.
+func publish_call(entry: Dictionary) -> void:
+	publish_event("calls", entry)
+
+
+func _check_play_state() -> void:
+	var playing := bool(play_state.call())
+	if playing != _last_playing:
+		_last_playing = playing
+		publish_event("game", {"playing": playing})
+
+
+func _notification_text(topic: String, params: Dictionary) -> String:
+	return JsonWire.stringify({"jsonrpc": "2.0", "method": "events/" + topic, "params": params})
+
+
+func _enqueue(peer: Dictionary, topic: String, params: Dictionary, text: String) -> void:
+	var queue: Array = peer["queue"]
+	queue.append([topic, params, text])
+	while queue.size() > maxi(1, event_queue_max):
+		queue.pop_front()
+		peer["dropped"] = int(peer["dropped"]) + 1
+
+
+## Write a peer's queue until it is empty or its socket is backed up. The first
+## notification after a loss carries the count of events dropped before it.
+func _flush(peer: Dictionary) -> void:
+	var ws: WebSocketPeer = peer["ws"]
+	var queue: Array = peer["queue"]
+	while not queue.is_empty():
+		if ws.get_ready_state() != WebSocketPeer.STATE_OPEN:
+			return
+		if ws.get_current_outbound_buffered_amount() >= event_backpressure_bytes:
+			return
+		var item: Array = queue[0]
+		var text: String = item[2]
+		if int(peer["dropped"]) > 0 or text.is_empty():
+			var params: Dictionary = (item[1] as Dictionary).duplicate()
+			if int(peer["dropped"]) > 0:
+				params["dropped"] = int(peer["dropped"])
+			text = _notification_text(item[0], params)
+		if ws.send_text(text) != OK:
+			return  # outbound buffer full; retry next frame
+		peer["dropped"] = 0
+		queue.pop_front()
 
 
 ## Rewrite the discovery file on demand (e.g. after the HTTP endpoint rebinds on

@@ -3,21 +3,34 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>swallowtail dashboard</title>
+<meta name="studio-token" content="{{.Token}}">
+<title>swallowtail studio</title>
 <link rel="stylesheet" href="/static/app.css">
+<link rel="stylesheet" href="/static/studio.css">
+<link rel="stylesheet" href="/static/panels/scene.css">
+<link rel="stylesheet" href="/static/panels/runtime.css">
+<link rel="stylesheet" href="/static/panels/commands.css">
+<link rel="stylesheet" href="/static/panels/api.css">
+<link rel="stylesheet" href="/static/panels/playtest.css">
 <script src="/static/htmx.min.js"></script>
 <script src="/static/anime.min.js"></script>
+<script src="/static/studio.js"></script>
 </head>
-<body>
+<body hx-headers='{"X-Studio-Token": "{{.Token}}"}'>
 <span id="gm-state" data-connected="0" data-playing="0" data-recent="0" hidden></span>
 <div class="topbar">
   <div class="brand">
     <span class="brand-sq"></span>
     <span class="brand-name">SWALLOWTAIL</span>
-    <span class="brand-tag">dashboard</span>
+    <span class="brand-tag">studio</span>
   </div>
-  <div class="tab active" id="tab-overview" onclick="gmTab('overview')">OVERVIEW</div>
-  <div class="tab" id="tab-timeline" onclick="gmTab('timeline')">TIMELINE&nbsp;<span class="tab-count" id="top-tl-count">0</span></div>
+  <div class="tab active" id="tab-overview" data-tab="overview" onclick="gmTab('overview')">OVERVIEW</div>
+  <div class="tab" id="tab-timeline" data-tab="timeline" onclick="gmTab('timeline')">TIMELINE&nbsp;<span class="tab-count" id="top-tl-count">0</span></div>
+  <div class="tab" data-tab="scene" onclick="gmTab('scene')">SCENE</div>
+  <div class="tab" data-tab="runtime" onclick="gmTab('runtime')">RUNTIME</div>
+  <div class="tab" data-tab="commands" onclick="gmTab('commands')">COMMANDS</div>
+  <div class="tab" data-tab="api" onclick="gmTab('api')">API</div>
+  <div class="tab" data-tab="playtest" onclick="gmTab('playtest')">PLAYTESTS</div>
   <div class="top-right">
     <span class="top-stat" id="top-editor"><span class="dot dot-off"></span>EDITOR OFFLINE</span>
     <span class="top-stat" id="top-playing">&#8212;</span>
@@ -25,21 +38,19 @@
   </div>
 </div>
 <main class="stage">
-  <section id="overview" hx-get="/fragment/overview" hx-trigger="load, every 2s" hx-swap="innerHTML"></section>
-  <section id="feed" hx-get="/fragment/feed" hx-trigger="load, every 2s" hx-swap="innerHTML" style="display:none"></section>
+  <section id="overview" data-tab="overview" hx-get="/fragment/overview" hx-trigger="load, every 2s" hx-swap="innerHTML"></section>
+  <section id="feed" data-tab="timeline" hx-get="/fragment/feed" hx-trigger="load, every 2s" hx-swap="innerHTML" style="display:none"></section>
+  <section id="panel-scene" class="sp" data-tab="scene" data-panel hx-get="/panel/scene" hx-trigger="studio-show once" hx-swap="innerHTML" style="display:none"></section>
+  <section id="panel-runtime" class="sp" data-tab="runtime" data-panel hx-get="/panel/runtime" hx-trigger="studio-show once" hx-swap="innerHTML" style="display:none"></section>
+  <section id="panel-commands" class="sp" data-tab="commands" data-panel hx-get="/panel/commands" hx-trigger="studio-show once" hx-swap="innerHTML" style="display:none"></section>
+  <section id="panel-api" class="sp" data-tab="api" data-panel hx-get="/panel/api" hx-trigger="studio-show once" hx-swap="innerHTML" style="display:none"></section>
+  <section id="panel-playtest" class="sp" data-tab="playtest" data-panel hx-get="/panel/playtest" hx-trigger="studio-show once" hx-swap="innerHTML" style="display:none"></section>
 </main>
 <script>
 (function () {
   var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  // --- Tabs (client-side; both fragments keep polling while hidden) ---------
-  window.gmTab = function (name) {
-    var over = name === 'overview';
-    document.getElementById('overview').style.display = over ? '' : 'none';
-    document.getElementById('feed').style.display = over ? 'none' : '';
-    document.getElementById('tab-overview').classList.toggle('active', over);
-    document.getElementById('tab-timeline').classList.toggle('active', !over);
-  };
+  // Tabs live in studio.js (gmTab); the two stats fragments keep polling while hidden.
 
   // --- Timeline filter (remembered across the 2s feed swaps) ----------------
   var gmFilter = 'all';
@@ -127,5 +138,10 @@
   });
 })();
 </script>
+<script src="/static/panels/scene.js"></script>
+<script src="/static/panels/runtime.js"></script>
+<script src="/static/panels/commands.js"></script>
+<script src="/static/panels/api.js"></script>
+<script src="/static/panels/playtest.js"></script>
 </body>
 </html>

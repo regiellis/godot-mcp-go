@@ -236,7 +236,7 @@ func _edit(params: Dictionary) -> Dictionary:
 	if changed.is_empty():
 		return success({"path": path, "changed": {}, "properties_ignored": ignored, "message": "No properties were changed"})
 
-	var err := ResourceSaver.save(resource, path)
+	var err := save_resource(resource, path)
 	if err != OK:
 		return error_internal("Failed to save resource: %s" % error_string(err))
 	notify_fs_changed(path)
@@ -280,7 +280,7 @@ func _create(params: Dictionary) -> Dictionary:
 		return error_property_failures(props)
 
 	var made_dir := ensure_parent_dir(path)
-	var err := ResourceSaver.save(resource, path)
+	var err := save_resource(resource, path)
 	if err != OK:
 		return error_internal("Failed to save resource: %s" % error_string(err))
 

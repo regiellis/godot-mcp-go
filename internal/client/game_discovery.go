@@ -21,8 +21,17 @@ type GameDiscovery struct {
 	Port        int    `json:"port"`
 	PID         int    `json:"pid"`
 	ProjectName string `json:"project_name"`
+	// ProjectPath is the game's absolute res:// path. Addons before the keyed
+	// discovery files leave it empty.
+	ProjectPath string `json:"project_path"`
 	StartedUnix int64  `json:"started_unix"`
 }
+
+// ErrOtherCheckout means the only game discovery record in the shared user-data
+// dir belongs to another checkout of the same project. user:// is named after
+// config/name, so worktrees share the dir, and following that record would
+// drive the other checkout's game inside a success envelope.
+var ErrOtherCheckout = errors.New("the running game belongs to another checkout of this project; start this checkout's game, or pass --port")
 
 // projectConfig holds the fields of project.godot that determine the game's
 // user:// data directory.
@@ -44,12 +53,31 @@ func GameUserDataDir(projectRoot string) (string, error) {
 	return userDataDir(cfg, runtime.GOOS, platformDataRoot()), nil
 }
 
-// ReadGameDiscovery reads godot-mcp-game.json from the game's user data dir. A
-// missing file is reported as os.ErrNotExist so callers fall back to the default.
+// ReadGameDiscovery finds this project's game discovery record in the game's
+// user data dir. A missing record is reported as os.ErrNotExist so callers fall
+// back to the default.
 func ReadGameDiscovery(projectRoot string) (*GameDiscovery, error) {
 	dir, err := GameUserDataDir(projectRoot)
 	if err != nil {
 		return nil, err
+	}
+	return readGameDiscoveryIn(dir, projectRoot)
+}
+
+// readGameDiscoveryIn prefers a live keyed record (swallowtail-game_<key>.json,
+// one per checkout) whose project_path is this project, then the shared
+// swallowtail-game.json that older addons write alone.
+func readGameDiscoveryIn(dir, projectRoot string) (*GameDiscovery, error) {
+	keyed, _ := filepath.Glob(filepath.Join(dir, "swallowtail-game_*.json"))
+	for _, path := range keyed {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		var d GameDiscovery
+		if json.Unmarshal(data, &d) == nil && PIDAlive(d.PID) && SameProjectPath(d.ProjectPath, projectRoot) {
+			return &d, nil
+		}
 	}
 	data, err := ReadCompatibleDiscovery(dir, "swallowtail-game.json", "godot-mcp-game.json")
 	if err != nil {
@@ -58,6 +86,12 @@ func ReadGameDiscovery(projectRoot string) (*GameDiscovery, error) {
 	var d GameDiscovery
 	if err := json.Unmarshal(data, &d); err != nil {
 		return nil, err
+	}
+	if d.ProjectPath != "" && !SameProjectPath(d.ProjectPath, projectRoot) {
+		if PIDAlive(d.PID) {
+			return nil, ErrOtherCheckout
+		}
+		return nil, os.ErrNotExist
 	}
 	return &d, nil
 }
@@ -75,7 +109,7 @@ func ResolveGamePort(flagPort int, cwd string) (int, error) {
 	if root, err := FindProjectRoot(cwd); err == nil {
 		if d, err := ReadGameDiscovery(root); err == nil {
 			return d.Port, ValidatePort(d.Port, "game discovery file port")
-		} else if errors.Is(err, ErrDiscoveryConflict) {
+		} else if errors.Is(err, ErrDiscoveryConflict) || errors.Is(err, ErrOtherCheckout) {
 			return 0, err
 		}
 	}
@@ -105,23 +139,32 @@ func userDataDir(cfg projectConfig, goos, dataRoot string) string {
 	return filepath.Join(dataRoot, godotDir, "app_userdata", name)
 }
 
-// safeDirName mirrors Godot's OS::get_safe_dir_name: strip surrounding whitespace
-// and replace characters invalid in a filename with '_'. With allowPaths, path
-// separators survive (but ".." does not), which is what custom_user_dir_name needs.
+// safeDirName mirrors Godot's OS::get_safe_dir_name: strip surrounding whitespace,
+// replace characters invalid in a filename with '-', and drop trailing periods.
+// With allowPaths, path separators survive (but ".." does not), which is what
+// custom_user_dir_name needs. The addon has the same rule in identity.gd
+// safe_dir_name.
 func safeDirName(s string, allowPaths bool) string {
 	var invalid []string
 	if allowPaths {
 		s = strings.ReplaceAll(s, "\\", "/")
+		s = strings.ReplaceAll(s, "//", "/")
 		s = strings.TrimSpace(s)
 		invalid = []string{":", "*", "?", "\"", "<", ">", "|", ".."}
 	} else {
 		s = strings.TrimSpace(s)
 		invalid = []string{":", "*", "?", "\"", "<", ">", "|", "/", "\\"}
+		switch s {
+		case ".":
+			s = "dot"
+		case "..":
+			s = "twodots"
+		}
 	}
 	for _, c := range invalid {
-		s = strings.ReplaceAll(s, c, "_")
+		s = strings.ReplaceAll(s, c, "-")
 	}
-	return s
+	return strings.TrimRight(s, ".")
 }
 
 // platformDataRoot returns Godot's per-platform data path (get_data_path): the

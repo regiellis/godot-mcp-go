@@ -1,0 +1,113 @@
+# Swallowtail project template, schema 1.
+#
+# `swallowtail create --path <dir> --template default` builds a project from this
+# file and the files/ folder beside it. Edit your copy freely:
+# `swallowtail template list` shows where it lives, and
+# `swallowtail template check default` validates it after an edit.
+#
+# Values in double braces are filled in at create time. Built in: {{name}} (the
+# project name), {{slug}} (name in lowercase with dashes), {{ident}} (lowercase
+# letters and digits only, for a bundle id), {{date}}, {{year}}, {{template}},
+# and {{swallowtail}} (the path of the binary running create). Add your own under [vars]; `create --var version=1.0.0` overrides
+# one. A file in files/ ending in .tmpl is filled in the same way and loses the
+# .tmpl suffix; every other file is copied as it is.
+schema = 1
+description = "Game folders, git, desktop export presets, and 2560x1440 canvas_items defaults with a boot scene"
+
+[vars]
+version = "0.1.0"
+
+[project]
+name = "{{name}}"
+godot = "4.8"
+renderer = "Forward Plus"          # "Forward Plus", "Mobile" or "GL Compatibility"
+main_scene = "res://scenes/boot/boot.tscn"
+icon = "res://icon.svg"            # a placeholder is written when files/ has none
+
+# Any ProjectSettings key, as section/key. Strings, numbers, booleans and arrays
+# of strings convert directly; write anything else as a raw Godot literal:
+#   "rendering/environment/defaults/default_clear_color" = { godot = "Color(0, 0, 0, 1)" }
+[project.settings]
+"application/config/version" = "{{version}}"
+"display/window/size/viewport_width" = 2560
+"display/window/size/viewport_height" = 1440
+"display/window/size/window_width_override" = 1920
+"display/window/size/window_height_override" = 1080
+"display/window/stretch/mode" = "canvas_items"
+"display/window/stretch/aspect" = "expand"
+# With the two stretch settings above, what Godot 4.8 gives every new project.
+"gui/common/auto_focus_strategy" = 1                # Balloon
+"input_devices/joypads/ignore_joypad_on_unfocused_application" = true
+"physics/3d/physics_engine" = "Jolt Physics"
+"rendering/rendering_device/driver.windows" = "d3d12"
+"rendering/lights_and_shadows/multi_bounce_occlusion/enabled" = true
+
+# Autoloads. The script must exist: put it in files/.
+# [[autoload]]
+# name = "Session"
+# path = "res://scripts/session.gd"
+
+# Folders. gdignore = true keeps Godot from importing what is in them; an empty
+# folder gets a .gitkeep so git tracks it (keep = false skips that).
+[[folder]]
+path = "scenes"
+
+[[folder]]
+path = "scripts"
+
+[[folder]]
+path = "assets/audio"
+
+[[folder]]
+path = "assets/fonts"
+
+[[folder]]
+path = "assets/icons"
+
+[[folder]]
+path = "assets/shaders"
+
+[[folder]]
+path = "tools"
+
+[[folder]]
+path = "design"
+gdignore = true
+
+[[folder]]
+path = "web"
+gdignore = true
+
+[[folder]]
+path = "output"
+gdignore = true
+keep = false                       # build output; .gitignore leaves it out
+
+# Addons, copied into addons/<name>/. A GitHub or git source must name a tag or
+# commit; create writes what it fetched to addons.lock.json. enable = true turns
+# the plugin on in project.godot.
+# [[addon]]
+# name = "my_addon"
+# source = "github:owner/repo@v1.0.0//addons/my_addon"
+# enable = true
+#
+# Other forms:
+#   source = "path:../my_addon/addons/my_addon"      (relative to this folder, or an absolute path)
+#   source = "git+https://git.example.com/me/repo.git@v1.0.0//addons/my_addon"
+#   source = "https://example.com/my_addon-1.0.zip//addons/my_addon"   (add sha256 = "..." to check it)
+
+[swallowtail]
+install = true                     # the Swallowtail addon and its agent skills
+enable = true                      # turn the plugin on, with its two game-side autoloads
+cli = false                        # also copy the swallowtail binary to the project root
+configure = []                     # MCP clients to configure, e.g. ["claude"]
+
+[git]
+init = true
+commit = "Start {{name}} from the {{template}} template"   # "" for no first commit
+
+# Commands run in the new project after everything above, in order, before the
+# first commit (or after it with when = "after-commit"). A failing command stops
+# create. A template fetched from a URL runs none of them without --allow-run.
+# [[run]]
+# cmd = "git lfs install"

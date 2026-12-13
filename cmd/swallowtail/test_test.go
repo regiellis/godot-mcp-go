@@ -8,7 +8,7 @@ import (
 )
 
 // testFixtureLog is one real run's merged engine output, captured verbatim from
-// project/.godot/godot-mcp-test.log on Godot 4.7.2: a file that does not parse,
+// project/.godot/swallowtail-test.log on Godot 4.7.2: a file that does not parse,
 // a file whose methods pass, fail an assertion and raise a script error, and a
 // project print() landing inside a span. Everything the parser has to survive is
 // in here, so it is kept as the engine wrote it rather than trimmed.

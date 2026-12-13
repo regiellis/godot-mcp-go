@@ -64,6 +64,6 @@ swallowtail runtime errors
 
 ## Requirements at a glance
 
-- **Godot 4.7**, the development target. **4.3 through 4.8** work in beta; see [Installation](https://regiellis.github.io/godot-mcp-go/docs/installation).
+- **Godot 4.8**, the development target. **4.3 through 4.7** work in beta; see [Installation](https://regiellis.github.io/godot-mcp-go/docs/installation).
 - **Go 1.26+** to build the CLI (or use a release binary).
 - The editor must be open with the **Swallowtail** plugin enabled; the CLI is a short-lived client that dials in per command.

@@ -2,7 +2,7 @@
 
 Knowing the commands is not enough. These craft references teach an agent to build like a Godot developer, each concept paired with a real swallowtail recipe verified against the live engine.
 
-Two rules thread through all of them: **decouple with signals**, not polling or `get_node("../../")` chains, and **never trust a remembered API signature**. Confirm it against 4.7 with `engine class-info` or `engine search` before you write it.
+Two rules thread through all of them: **decouple with signals**, not polling or `get_node("../../")` chains, and **never trust a remembered API signature**. Confirm it against the running build with `engine class-info` or `engine search` before you write it.
 
 ## Foundations
 
@@ -49,5 +49,5 @@ Two rules thread through all of them: **decouple with signals**, not polling or 
 ## Interop
 
 - [Unreal import cleanup](https://regiellis.github.io/godot-mcp-go/docs/guides/unreal-import-cleanup/): Fixing a scene exported from Unreal: env, lights, junk, imports order, and why it comes in washed out.
-- [Porting between Godot versionsbeta](https://regiellis.github.io/godot-mcp-go/docs/guides/porting-godot-versions/): Moving a 4.x project up to 4.7 with evidence on both sides: a replayable baseline drive, the per-minor break list, and a measured noise floor to read the after numbers against.
+- [Porting between Godot versionsbeta](https://regiellis.github.io/godot-mcp-go/docs/guides/porting-godot-versions/): Moving a 4.x project up to 4.8 with evidence on both sides: a replayable baseline drive, the per-minor break list, and a measured noise floor to read the after numbers against.
 - [C# in Godot](https://regiellis.github.io/godot-mcp-go/docs/guides/csharp-godot/): C#-in-Godot idioms for editing a C# project. Pair with the csharp group: setup scaffolds the solution, build compiles with structured diagnostics.

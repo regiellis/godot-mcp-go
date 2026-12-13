@@ -129,9 +129,9 @@ command list for the ones that do not.`)
 		return 2
 	}
 
-	var open openReport
-	if err := readUpgradeReport(root, "open.json", &open); err != nil {
-		fmt.Fprintf(os.Stderr, "%s %v\n", ui.Err.Fail("error:"), err)
+	open, oerr := readOpenReport(root)
+	if oerr != nil {
+		fmt.Fprintf(os.Stderr, "%s %v\n", ui.Err.Fail("error:"), oerr)
 		return 2
 	}
 
@@ -719,6 +719,9 @@ func proveDrive(root, bin, scenario string, timeout time.Duration) (*driveCaptur
 		return nil, err
 	}
 	if rc != 0 {
+		if capt.Failure != "" {
+			return &capt, fmt.Errorf("the drive did not complete cleanly: %s", capt.Failure)
+		}
 		return &capt, fmt.Errorf("the drive did not complete cleanly")
 	}
 	if len(capt.Errors) > 0 {

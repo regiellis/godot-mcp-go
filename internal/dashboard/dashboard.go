@@ -1,8 +1,11 @@
-// Package dashboard serves an opt-in single-page stats dashboard for Swallowtail.
-// It holds one persistent WebSocket connection to the editor addon, polls
-// stats.snapshot into a cache, and serves an htmx page (assets embedded) that
-// polls HTML fragments. All activity (CLI + serve + any client) is captured
-// because the addon's command_router records every call.
+// Package dashboard serves Swallowtail Studio: the opt-in local web workspace
+// that grew out of the stats dashboard. It holds one persistent, multiplexed
+// WebSocket to the editor addon (bridge.go), keeps the stats.snapshot cache the
+// OVERVIEW and TIMELINE tabs read, and serves the Studio panels (scene tree and
+// inspector, runtime workspace, command palette, API browser, playtest
+// reports), each in its own panel_*.go with its template, script and styles
+// under assets/panels/. Every request passes the loopback and session-token
+// gate in security.go, because Studio can change the project.
 package dashboard
 
 import (
@@ -18,10 +21,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/bynine/godot-mcp-go/internal/protocol"
-	"github.com/coder/websocket"
-	"github.com/coder/websocket/wsjson"
 )
 
 //go:embed assets
@@ -50,88 +49,112 @@ type Snapshot struct {
 	Recent            []Call         `json:"recent"`
 }
 
-type server struct {
-	resolveAddonPort func() (int, error)
-	tmpl             *template.Template
-	mu               sync.RWMutex
-	snap             Snapshot
-	connected        bool
-	lastErr          string
+// Options configures one Studio server.
+type Options struct {
+	HTTPPort int
+	// Resolve returns the addon's WebSocket port, fresh on every (re)connect.
+	Resolve func() (int, error)
+	// ProjectDir is the Godot project root (the directory holding project.godot),
+	// for panels that read the project's files directly, such as playtest reports.
+	ProjectDir string
 }
 
-// Run starts the dashboard HTTP server (blocking) on httpPort, polling the addon
-// whose port is resolved fresh on each (re)connect via resolveAddonPort.
-func Run(httpPort int, resolveAddonPort func() (int, error)) error {
-	tmpl, err := template.New("frag").Funcs(funcs).ParseFS(assetsFS, "assets/fragments.tmpl")
+type server struct {
+	opts   Options
+	caller Caller  // the editor; the bridge in production, a fake in tests
+	bridge *bridge // nil in tests
+	hub    *hub
+	token  string
+	tmpl   *template.Template
+	index  *template.Template
+
+	mu   sync.RWMutex
+	snap Snapshot
+	have bool // at least one snapshot arrived on the current connection
+}
+
+// panelRoutes is every Studio panel's route registration, in tab order. Each
+// panel owns its panel_*.go file and its assets/panels/<name>.* files.
+func (s *server) panelRoutes(mux *http.ServeMux) {
+	s.sceneRoutes(mux)
+	s.runtimeRoutes(mux)
+	s.commandsRoutes(mux)
+	s.apiRoutes(mux)
+	s.playtestRoutes(mux)
+}
+
+func parseTemplates() (*template.Template, *template.Template, error) {
+	tmpl, err := template.New("frag").Funcs(funcs).ParseFS(assetsFS, "assets/fragments.tmpl", "assets/panels/*.tmpl")
+	if err != nil {
+		return nil, nil, err
+	}
+	index, err := template.New("index.html").Funcs(funcs).ParseFS(assetsFS, "assets/index.html")
+	if err != nil {
+		return nil, nil, err
+	}
+	return tmpl, index, nil
+}
+
+func newServer(opts Options, caller Caller, b *bridge, h *hub) (*server, error) {
+	tmpl, index, err := parseTemplates()
+	if err != nil {
+		return nil, err
+	}
+	return &server{opts: opts, caller: caller, bridge: b, hub: h, token: newToken(), tmpl: tmpl, index: index}, nil
+}
+
+// handler is the whole Studio HTTP surface behind the security gate.
+func (s *server) handler() http.Handler {
+	staticFS, _ := fs.Sub(assetsFS, "assets")
+	mux := http.NewServeMux()
+	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServer(http.FS(staticFS))))
+	mux.HandleFunc("GET /{$}", s.handleIndex)
+	mux.HandleFunc("GET /fragment/overview", s.handleOverview)
+	mux.HandleFunc("GET /fragment/feed", s.handleFeed)
+	mux.HandleFunc("POST /api/call", s.handleCall)
+	mux.HandleFunc("GET /api/state", s.handleState)
+	mux.HandleFunc("GET /events", s.handleEvents)
+	s.panelRoutes(mux)
+	return guard{port: s.opts.HTTPPort, token: s.token}.wrap(mux)
+}
+
+// Run starts Studio (blocking): the editor bridge, the stats poller and the
+// HTTP server on 127.0.0.1:opts.HTTPPort.
+func Run(opts Options) error {
+	h := newHub()
+	b := newBridge(opts.Resolve, h)
+	s, err := newServer(opts, b, b, h)
 	if err != nil {
 		return err
 	}
-	staticFS, _ := fs.Sub(assetsFS, "assets")
-	s := &server{resolveAddonPort: resolveAddonPort, tmpl: tmpl}
+	ctx := context.Background()
+	go b.run(ctx)
+	go s.pollStats(ctx)
 
-	go s.poll(context.Background())
-
-	mux := http.NewServeMux()
-	mux.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.FS(staticFS))))
-	mux.HandleFunc("/", s.handleIndex)
-	mux.HandleFunc("/fragment/overview", s.handleOverview)
-	mux.HandleFunc("/fragment/feed", s.handleFeed)
-
-	addr := fmt.Sprintf("127.0.0.1:%d", httpPort)
-	fmt.Fprintf(os.Stderr, "swallowtail dashboard → http://%s\n", addr)
-	return http.ListenAndServe(addr, mux)
+	addr := fmt.Sprintf("127.0.0.1:%d", opts.HTTPPort)
+	fmt.Fprintf(os.Stderr, "swallowtail studio → http://%s\n", addr)
+	return http.ListenAndServe(addr, s.handler())
 }
 
-// --- Addon poller (one persistent connection) -------------------------------
+// --- Stats poller (over the shared bridge) -----------------------------------
 
-func (s *server) poll(ctx context.Context) {
+func (s *server) pollStats(ctx context.Context) {
 	for ctx.Err() == nil {
-		s.pollSession(ctx)
-		select {
-		case <-time.After(2 * time.Second): // back off before reconnecting
-		case <-ctx.Done():
-			return
-		}
-	}
-}
-
-func (s *server) pollSession(ctx context.Context) {
-	port, err := s.resolveAddonPort()
-	if err != nil {
-		s.setErr(err.Error())
-		return
-	}
-	url := fmt.Sprintf("ws://127.0.0.1:%d", port)
-	dctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	conn, _, err := websocket.Dial(dctx, url, nil)
-	cancel()
-	if err != nil {
-		s.setErr("editor not reachable")
-		return
-	}
-	defer conn.Close(websocket.StatusNormalClosure, "")
-	conn.SetReadLimit(8 << 20) // 8MB, well above a capped stats snapshot
-
-	id := 0
-	for ctx.Err() == nil {
-		id++
-		cctx, c := context.WithTimeout(ctx, 5*time.Second)
-		writeErr := wsjson.Write(cctx, conn, protocol.NewRequest(id, "stats.snapshot", nil))
-		var resp protocol.Response
-		readErr := writeErr
-		if writeErr == nil {
-			readErr = wsjson.Read(cctx, conn, &resp)
-		}
-		c()
-		if writeErr != nil || readErr != nil {
-			s.setErr("connection lost")
-			return
-		}
-		if resp.Error == nil {
+		cctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		raw, err := s.caller.Call(cctx, "stats.snapshot", nil)
+		cancel()
+		if err == nil {
 			var snap Snapshot
-			if json.Unmarshal(resp.Result, &snap) == nil {
+			if json.Unmarshal(raw, &snap) == nil {
 				s.set(snap)
+				if s.bridge != nil {
+					s.bridge.notePlaying(snap.Playing)
+				}
 			}
+		} else {
+			s.mu.Lock()
+			s.have = false
+			s.mu.Unlock()
 		}
 		select {
 		case <-time.After(pollInterval):
@@ -143,36 +166,31 @@ func (s *server) pollSession(ctx context.Context) {
 
 func (s *server) set(snap Snapshot) {
 	s.mu.Lock()
-	s.snap, s.connected, s.lastErr = snap, true, ""
+	s.snap, s.have = snap, true
 	s.mu.Unlock()
 }
 
-func (s *server) setErr(msg string) {
-	s.mu.Lock()
-	s.connected, s.lastErr = false, msg
-	s.mu.Unlock()
-}
-
+// read returns the cached snapshot, whether the editor is connected, and the
+// last connection error.
 func (s *server) read() (Snapshot, bool, string) {
 	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return s.snap, s.connected, s.lastErr
+	snap, have := s.snap, s.have
+	s.mu.RUnlock()
+	if s.bridge == nil {
+		return snap, have, ""
+	}
+	up, _, lastErr := s.bridge.state()
+	return snap, up && have, lastErr
 }
 
 // --- HTTP handlers ----------------------------------------------------------
 
 func (s *server) handleIndex(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path != "/" {
-		http.NotFound(w, r)
-		return
-	}
-	b, err := assetsFS.ReadFile("assets/index.html")
-	if err != nil {
-		http.Error(w, err.Error(), 500)
-		return
-	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Write(b)
+	w.Header().Set("Cache-Control", "no-store")
+	if err := s.index.Execute(w, map[string]string{"Token": s.token}); err != nil {
+		http.Error(w, err.Error(), 500)
+	}
 }
 
 type kv struct {

@@ -1,15 +1,15 @@
 # Porting between Godot versions
 
-Moving a 4.x project up to 4.7 with evidence on both sides: a replayable baseline drive, the per-minor break list, and a measured noise floor to read the after numbers against.
+Moving a 4.x project up to 4.8 with evidence on both sides: a replayable baseline drive, the per-minor break list, and a measured noise floor to read the after numbers against.
 
-# Porting a Godot 4.x project to 4.7 with swallowtail
+# Porting a Godot 4.x project to 4.8 with swallowtail
 
-Moving a project from an older 4.x release to 4.7 is a reimport plus a short list of real breaks.
+Moving a project from an older 4.x release to 4.8 is a reimport plus a short list of real breaks.
 What decides whether the port succeeded happens on either side of that: a recorded picture of how
 the game behaved before, and the same drive replayed after. `swallowtail` runs the game, drives it,
 and reads state back, so the comparison is frames and numbers instead of memory.
 
-Scope is **4.3 and up to 4.7**, the range the addon runs in. Godot 3 projects are out of scope.
+Scope is **4.3 and up to 4.8**, the range the addon runs in. Godot 3 projects are out of scope.
 
 Confirm anything below against the running build (`engine version`, `engine class-info --class
 TileMap`) rather than against this page. The shapes are stable and the signatures move.
@@ -95,6 +95,15 @@ the old editor. Two binaries have to be on disk; the commands take both explicit
 neither. The headless editor `open` launches stays up afterwards, because `fix` and `verify` drive
 it; close it yourself once the port is done (`status` names its pid).
 
+**Every Godot a phase waits on comes up under `launch`'s policy**: the editor `open` and `verify`
+start, and the game a scenario drive starts in `baseline`, `fix` and `verify`. A running editor is
+used, a booting one is waited on, and only a crashed or closed verdict starts one. If the log shows
+Godot's own `project.godot` load error, the wait ends at once, the phase stops the process tree it
+started, and the failure lands in the phase's report (`open.json`, `verify.json`, or the drive's
+capture) as a `launch` block carrying the log's `ERROR` lines, beside a `failure` line; the phase
+exits 1. A timeout alone leaves the child running, since a first import can outlast it. `fix` and
+`verify` refuse an `open.json` that records a failure, because its counts describe nothing.
+
 **Verification.** The pipeline was driven end to end on 2026-08-30 against a copy of the
 `starter-kit-basic-scene` project carrying six planted breakages: a `TileMap` with two layers and
 six painted cells, two scripts using `@export_file` beside a `res://` prefix test, a
@@ -145,10 +154,19 @@ compatibility is not held across minors. The changes that cost hand work:
 | 4.4 | `.uid` sidecar files appear beside scripts and shaders | commit them, and move them with their file |
 | 4.4 | `@export_file` began returning `uid://` paths | code that string-matched `res://` stops matching (4.5 added `@export_file_path` to force the old shape) |
 | 4.4 | typed `Dictionary` | an untyped `JSON.parse_string` result no longer assigns into one |
-| 4.5 | Android C# export requires .NET 9 | other platforms stay on .NET 8 |
+| 4.5 | Android C# export requires .NET 9 | other platforms stay on .NET 8 until 4.8 |
 | 4.7 | nothing breaking listed for GDScript | a 4.6 project opens, compiles, and runs as it is; one live port compiled 7 of 7 scripts with no edit, leaving reimport and resave as the whole job |
+| 4.8 | new native methods collide with script names: `BaseButton` gained `press()` | a script on a button with its own `press()` stops compiling, and so does every scene that loads it; rename the method |
+| 4.8 | `Image.compress` and `compress_from_channels` take a `CompressProfile` where they took an `ASTCFormat` | a call passing `Image.ASTC_FORMAT_*` is a parse error; pass an `Image.COMPRESS_PROFILE_*` value |
+| 4.8 | `Node3D` no longer calls `_enter_world` and `_exit_world` | nothing reports it and the code never runs; handle `NOTIFICATION_ENTER_WORLD` and `NOTIFICATION_EXIT_WORLD` |
+| 4.8 | a script can no longer extend its own inner class by name (`extends Inner`) | a parse error; move the class to its own file |
+| 4.8 | editor main screens became docks | `EditorInterface.get_editor_main_screen()` returns an empty container, so an editor plugin reading its children finds nothing |
+| 4.8 | C# requires .NET 10 | every C# project, on every platform: install the SDK and retarget the `.csproj` to `net10.0`; Visual Studio users need the 2026 version |
+| 4.8 | `Alt+Enter` toggles fullscreen in every game, through the built-in `ui_toggle_fullscreen` action | a game with its own fullscreen option falls out of step with the window; read the window mode back, or turn off `display/window/size/enable_toggle_fullscreen_shortcut` |
+| 4.8 | `ClassDB.can_instantiate` answers false for a `class_name` script | code that looked up script classes through it stops finding them; use `ProjectSettings.get_global_class_list()` |
+| 4.8 | the Android build template moved its files under `android/build/dataLib` | an edited `GodotApp.java` or `res/` in the old place is no longer used; move the edits across |
 
-The project config version does not change inside 4.x (`config_version=5`), so 4.7 shows no
+The project config version does not change inside 4.x (`config_version=5`), so 4.8 shows no
 conversion dialog. It reimports the whole project and regenerates `.godot/`, which takes minutes on
 a large project and floods the error panel with warnings that mostly clear on the second pass. A
 project older than 4.2 gets one extra dialog about mesh compression: **Restart & Upgrade** writes
@@ -187,13 +205,13 @@ before the check turns "must come back empty" into a judgement call, and install
 committing mixes the addon's own files into a port diff that later has to be read as one migration.
 The rollback branch and tag are `upgrade open`'s first act, before it launches anything.
 
-Each third-party addon needs its own 4.7 answer before the editor opens, because the first launch
+Each third-party addon needs its own 4.8 answer before the editor opens, because the first launch
 enables what is already enabled and runs its code. A **GDExtension** addon (a `.gdextension` file
 beside platform binaries) is the one that can hard-block the port: those binaries are compiled
 against a specific engine ABI, and only the addon's author can rebuild them. Note each addon's
-version and its stated Godot support, and disable any that has no 4.7 build before the first open.
+version and its stated Godot support, and disable any that has no 4.8 build before the first open.
 
-The rollback point has to exist **before** the first launch. Opening in 4.7 rewrites `project.godot`
+The rollback point has to exist **before** the first launch. Opening in 4.8 rewrites `project.godot`
 (its own settings, and the section order they are written in) and resaves scenes as it touches them.
 It does **not** rewrite `config/features`: that string keeps naming whichever version last saved the
 project, so a fully ported project still reports 4.2 to everything that reads the file, this doc's
@@ -202,8 +220,7 @@ own first command included. Phase 5 sets it.
 ## Phase 2: record the baseline
 
 A screenshot proves one frame. What catches a regression is a **drive**, written once and replayed
-identically on both sides of the port. `test run-scenario` takes that drive as a JSON step list, so
-keep the list in a file and reuse it verbatim later.
+identically on both sides of the port. Keep it in a file and reuse it verbatim later.
 
 **Build:**
 ```
@@ -217,10 +234,31 @@ debug build. It records every value the drive read, the screenshots, and `runtim
 `--scenario` it records `--frames` frames with `--write-movie` at a fixed 60 fps and quits, which
 gives a frame sequence to compare and the run log's own error lines.
 
-**One difference from the hand-run path is worth knowing.** The command reads an `assert` step as a
-measurement: it records what the property held and does not judge it. Whether a value satisfied an
-operator on the old build says nothing about the port, and the recorded number is what the delta
-table diffs. Run `test run-scenario` in the editor when you want the assertions themselves.
+**The drive file is baseline's own format, not `test run-scenario`'s.** It borrows run-scenario's
+step types and the keys the game's direct channel can replay, refuses the ones it cannot, and adds
+what a measurement needs. A file is a JSON array of steps, or `{"steps": [...]}`:
+
+| Step | Keys | Beyond run-scenario | Refused run-scenario keys |
+| --- | --- | --- | --- |
+| `wait` | `seconds` (0.5 when absent) | | `node_path`, `timeout`, `poll_frames` |
+| `input` | `action`, `pressed`, `strength`, `auto_release`; or `keycode`, `pressed`, `auto_release` | `auto_release` with `keycode` | `shift`, `ctrl`, `alt`, `frame_delay`, `consume_timeout` |
+| `assert` | `node_path`, one of `property` or `properties`, `expected`, `operator` | `properties` | `text`, `partial` |
+| `measure` | `node_path`, one of `property` or `properties` | the whole step | |
+| `screenshot` | none | | `save_path`, `half_resolution` |
+
+An `assert` step is read as a measurement: it records what the property held and does not judge it,
+so `expected` and `operator` are accepted and ignored. Whether a value satisfied an operator on the
+old build says nothing about the port, and the recorded number is what the delta table diffs.
+`measure` records the same thing without an assertion's keys. A screenshot is named after its step
+index (`shot05.png`), which is how `verify` pairs its frames with baseline's, so a `save_path` has
+nowhere to go. Any other key or type is refused before anything launches, with the step index, the
+key, a did-you-mean where one is close, and the keys that step takes. Until 2026-12-03 an unknown
+key was dropped without a word, so a typo replayed as a default and read as a clean run.
+
+So the two paths do not share one file. `test run-scenario` refuses `measure` and `properties`, and
+`baseline` refuses a wait on a node, modifier keys, frame pacing, a text assert and `save_path`. A
+list that keeps to the keys both take (the hand-run list below is one) runs on both. Run
+`test run-scenario` in the editor when you want the assertions themselves.
 
 Run by hand (in the old editor, addon installed and enabled):
 ```
@@ -271,11 +309,11 @@ Write down the camera arguments with the image. Reproducing the pose is the whol
 
 This needs the addon installed and enabled in the old editor, so check that it binds before
 planning around it: install it, enable the plugin, and run `swallowtail status` until the verdict
-reads `running`. If it never does, capture the baseline as the first thing after the 4.7 open,
+reads `running`. If it never does, capture the baseline as the first thing after the 4.8 open,
 before any fix lands. That baseline is weaker, because the reimport already happened, and it still
 beats porting blind.
 
-## Phase 3: open in 4.7 and harvest the error list
+## Phase 3: open in 4.8 and harvest the error list
 
 **One editor.** Check the verdict before launching, and never stack a second instance.
 
@@ -338,7 +376,7 @@ that do not.
 
 The mechanical categories are `renames`, `export_file`, `typed_dictionary`, `tilemap`, `settings`,
 and `uid`. Everything else `open` found is a report a person acts on, and `fix` says so rather than
-guessing. The rename table itself ships report-only, because every symbol the 4.3-to-4.7 range
+guessing. The rename table itself ships report-only, because every symbol the 4.3-to-4.8 range
 changed either drops an argument or has no replacement, and neither is a text substitution.
 
 Run by hand, once per category:
@@ -439,7 +477,7 @@ next month. What the pass is actually adopting depends on where the project came
 - **4.3 or older**: `.uid` sidecars do not exist yet, so the resave writes them. That is UID
   adoption, and the new files beside every script and scene are the deliverable.
 - **4.4 or newer**: the sidecars are already there and already committed. The resave is text-format
-  adoption instead, which in 4.7 means the `unique_id` attribute on every node and the dropped
+  adoption instead, which from 4.7 means the `unique_id` attribute on every node and the dropped
   `load_steps` header.
 
 **Build:**
@@ -484,9 +522,9 @@ Run by hand, plus any setting that moved:
 ```
 project settings --filter anti_alias        # find where a setting moved to
 project set-setting --key rendering/anti_aliasing/quality/msaa_3d --value 2
-project set-setting --key application/config/features --value '["4.7", "Forward Plus"]'
+project set-setting --key application/config/features --value '["4.8", "Forward Plus"]'
 ```
-Never hand-edit `project.godot`. The 4.7 editor rewrites the file on open and on any settings
+Never hand-edit `project.godot`. The 4.8 editor rewrites the file on open and on any settings
 write, and a hand edit made alongside that rewrite is easy to lose without noticing.
 
 **The feature tag survives every rewrite that is not a settings write.** Opening the project and
@@ -501,13 +539,14 @@ or `GL Compatibility` beside the version). Every port needs this line.
 **Build:**
 ```
 csharp info                          # dotnet SDK, .NET editor build, csproj state
-script edit --path Game.csproj --replacements '[{"search":"Godot.NET.Sdk/4.2.0","replace":"Godot.NET.Sdk/4.7.0"}]'
+script edit --path Game.csproj --replacements '[{"search":"Godot.NET.Sdk/4.2.0","replace":"Godot.NET.Sdk/4.8.0"},{"search":"net6.0","replace":"net10.0"}]'
 csharp build --timeout 300
 script validate --path res://Player.cs
 ```
 The `Godot.NET.Sdk` version in the `.csproj` has to match the engine, and a full rebuild is
 required rather than optional, since binary compatibility is not held across minors. Android
-exports from 4.5 onward need .NET 9 while the other platforms stay on .NET 8. Running C# at all
+exports from 4.5 onward need .NET 9 while the other platforms stay on .NET 8, and from 4.8 every
+platform needs .NET 10: a `.csproj` still targeting `net8.0` fails its restore. Running C# at all
 needs a Godot .NET editor build plus the dotnet SDK.
 
 ## Phase 6: verify against the baseline
@@ -561,11 +600,11 @@ node path stopped resolving plays nothing, reports nothing, and looks identical 
 
 ## Land it as one commit
 
-The 4.7 editor resaves a `.tscn` or `.tres` whenever it touches one, so the diff grows on its own
+The 4.8 editor resaves a `.tscn` or `.tres` whenever it touches one, so the diff grows on its own
 while the port runs. Two consequences worth planning for:
 
-- **The scene text format itself changed**. 4.7.2 writes a `unique_id` attribute on every node and
-  drops `load_steps` from the `[gd_scene]` header, so a scene the editor merely opened comes back
+- **The scene text format itself changed**. 4.7.2 and later write a `unique_id` attribute on every node and
+  drop `load_steps` from the `[gd_scene]` header, so a scene the editor merely opened comes back
   changed. Expect the resave noise and read it as format, not as damage.
 - **Keep feature work out of the port branch**. Land the whole migration as one labeled commit
   naming the source and target versions. A bisect over a mixed commit cannot separate "the port
@@ -576,9 +615,9 @@ while the port runs. Two consequences worth planning for:
 Each phase command already enforces the items above it, and its report names what it read. This is
 the list for a port run by hand, and the list to read a report against.
 
-- Rollback branch or tag exists **before** the first 4.7 launch, and the addon install is its own
+- Rollback branch or tag exists **before** the first 4.8 launch, and the addon install is its own
   commit on top of a tree that was already clean.
-- `config/features` version read; every `addons/` entry checked for 4.7 support, GDExtension ones first.
+- `config/features` version read; every `addons/` entry checked for 4.8 support, GDExtension ones first.
 - Baseline recorded as a replayable `test run-scenario` step list, plus per-scene screenshots with
   their camera arguments and the `runtime get` numbers.
 - Baseline run **twice**, both sets kept, and the spread between them used as the comparison threshold.
@@ -591,6 +630,6 @@ the list for a port run by hand, and the list to read a report against.
   off the layer-indexed API.
 - Every scene and resource resaved once so `.uid` files land in one pass, and committed.
 - Settings changed through `project set-setting`, never by hand, `application/config/features` set
-  to 4.7 plus the project's renderer among them.
+  to 4.8 plus the project's renderer among them.
 - Baseline scenario replayed, screenshots compared, `runtime errors` clean, `scene validate` clean.
 - One labeled migration commit, no feature work inside it.

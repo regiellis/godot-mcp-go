@@ -4,8 +4,9 @@ const Identity = preload("res://addons/swallowtail/identity.gd")
 
 ## Autoload that runs INSIDE the played game (declared in project.godot). It
 ## brokers inspection commands from the editor over file IPC: it polls
-## user://mcp_game_request, runs the command against the live scene tree, and
-## writes user://mcp_game_response. Not @tool, so it does nothing in the editor.
+## user://mcp_game_request_<suffix>, runs the command against the live scene
+## tree, and writes user://mcp_game_response_<suffix> (Identity.ipc_suffix keys
+## both to this checkout). Not @tool, so it does nothing in the editor.
 ##
 ## Most commands respond immediately. A handful are STATEFUL: they set internal
 ## state and only call _respond() once the operation completes over several
@@ -13,18 +14,21 @@ const Identity = preload("res://addons/swallowtail/identity.gd")
 ## the request file and dispatches via _handle_request().
 
 const PropertyParser := preload("res://addons/swallowtail/utils/property_parser.gd")
+const JsonWire := preload("res://addons/swallowtail/utils/json_wire.gd")
 const ImageCapture := preload("res://addons/swallowtail/utils/image_capture.gd")
 const ExecErrors := preload("res://addons/swallowtail/utils/exec_errors.gd")
+const ExecSnippet := preload("res://addons/swallowtail/utils/exec_snippet.gd")
+const KeyNames := preload("res://addons/swallowtail/utils/key_names.gd")
 const GameServer := preload("res://addons/swallowtail/services/game_server.gd")
 const PlaytestRecorder := preload("res://addons/swallowtail/services/playtest_recorder.gd")
 ## Loaded at RUNTIME, never preloaded: see _start_error_log.
 const GAME_ERROR_LOG_PATH := "res://addons/swallowtail/services/game_error_log.gd"
 const ERROR_CAPTURE_MIN_VERSION := "4.5"
-const REQUEST_PATH := "user://mcp_game_request"
-const RESPONSE_PATH := "user://mcp_game_response"
+var _request_path := "user://mcp_game_request" + Identity.ipc_suffix()
+var _response_path := "user://mcp_game_response" + Identity.ipc_suffix()
 ## Responses are written here first and renamed into place, so the editor never
 ## sees a partially written response file (see _respond).
-const RESPONSE_TMP_PATH := "user://mcp_game_response.part"
+var _response_tmp_path := _response_path + ".part"
 const DIRECT_SERVER_SETTING := "swallowtail/runtime/direct_server"
 
 enum State { IDLE, CAPTURING_FRAMES, MONITORING, RECORDING, MOVING_TO, WATCHING_SIGNALS }
@@ -58,6 +62,12 @@ var _game_server: Node = null
 # in _ready. It runs beside the IPC state machine rather than inside it, so every
 # other runtime.*/input.* command keeps working while a session records.
 var _playtest: PlaytestRecorder = null
+
+# True while runtime.eval waits on a snippet suspended at an `await`. The wait
+# yields frames, so without this gate _process would read the next file-IPC
+# request (and game_server would dispatch the next direct one) mid-eval, and the
+# two would fight over _request_id and the response sink.
+var _eval_pending := false
 
 # Frame capture state
 var _capture_frames_remaining: int = 0
@@ -179,8 +189,9 @@ func _process(delta: float) -> void:
 	match _state:
 		State.IDLE:
 			# Don't read a file-IPC request while a direct-server command holds the
-			# response sink, which would clobber it (_respond routes by _sink).
-			if not _sink.is_valid() and FileAccess.file_exists(REQUEST_PATH):
+			# response sink, which would clobber it (_respond routes by _sink), or
+			# while runtime.eval is still waiting on its snippet.
+			if not _sink.is_valid() and not _eval_pending and FileAccess.file_exists(_request_path):
 				_handle_request()
 		State.CAPTURING_FRAMES:
 			_process_capture()
@@ -188,7 +199,7 @@ func _process(delta: float) -> void:
 			_process_monitor()
 		State.RECORDING:
 			# Still accept new commands while recording (e.g. stop_recording).
-			if not _sink.is_valid() and FileAccess.file_exists(REQUEST_PATH):
+			if not _sink.is_valid() and not _eval_pending and FileAccess.file_exists(_request_path):
 				_handle_request()
 		State.MOVING_TO:
 			_process_move_to(delta)
@@ -197,12 +208,12 @@ func _process(delta: float) -> void:
 
 
 func _handle_request() -> void:
-	var file := FileAccess.open(REQUEST_PATH, FileAccess.READ)
+	var file := FileAccess.open(_request_path, FileAccess.READ)
 	if file == null:
 		return
 	var text := file.get_as_text()
 	file.close()
-	DirAccess.remove_absolute(REQUEST_PATH)
+	DirAccess.remove_absolute(_request_path)
 
 	var parsed = JSON.parse_string(text)
 	if not parsed is Dictionary:
@@ -237,7 +248,7 @@ func run_command(command: String, params: Dictionary, sink: Callable) -> void:
 ## still accepts new commands. Lets game_server.gd avoid clobbering a file-IPC
 ## command in an editor-launched game where both channels are live at once.
 func is_busy() -> bool:
-	return _sink.is_valid() or (_state != State.IDLE and _state != State.RECORDING)
+	return _sink.is_valid() or _eval_pending or (_state != State.IDLE and _state != State.RECORDING)
 
 
 ## Route a game-side command name to its handler. Shared by the file-IPC path
@@ -439,19 +450,19 @@ func _respond(data: Dictionary) -> void:
 	if not _request_id.is_empty():
 		data["_id"] = _request_id
 		_request_id = ""
-	var file := FileAccess.open(RESPONSE_TMP_PATH, FileAccess.WRITE)
+	var file := FileAccess.open(_response_tmp_path, FileAccess.WRITE)
 	if file == null:
 		return
-	file.store_string(JSON.stringify(data))
+	file.store_string(JsonWire.stringify(data))
 	file.close()
-	if DirAccess.rename_absolute(RESPONSE_TMP_PATH, RESPONSE_PATH) != OK:
+	if DirAccess.rename_absolute(_response_tmp_path, _response_path) != OK:
 		# Renaming failed (a leftover response file, a filesystem that refuses it):
 		# fall back to the direct write rather than dropping the reply entirely.
-		var direct := FileAccess.open(RESPONSE_PATH, FileAccess.WRITE)
+		var direct := FileAccess.open(_response_path, FileAccess.WRITE)
 		if direct:
-			direct.store_string(JSON.stringify(data))
+			direct.store_string(JsonWire.stringify(data))
 			direct.close()
-		DirAccess.remove_absolute(RESPONSE_TMP_PATH)
+		DirAccess.remove_absolute(_response_tmp_path)
 
 
 ## Resolve a node path against the running scene root. Accepts ".", a relative
@@ -554,7 +565,17 @@ func _set_node_property(params: Dictionary) -> void:
 		_respond({"error": "Property '%s' not found on %s" % [property, node.get_class()]})
 		return
 	var old_value: Variant = node.get(property)
-	node.set(property, PropertyParser.parse_value(params["value"], typeof(old_value)))
+	# The strict write gate node.set uses: coerce against the DECLARED type and
+	# refuse what cannot convert. The lenient parse_value turned "abc" into 0.0
+	# with a success envelope, and int([1, 2]) raised a script error that froze
+	# the game at a debugger break.
+	var decl := PropertyParser.declared_type(node, property)
+	var target_type: int = int(decl["type"]) if decl["found"] else typeof(old_value)
+	var parsed := PropertyParser.parse_checked(params["value"], target_type, String(decl["class_name"]))
+	if not bool(parsed["ok"]):
+		_respond({"error": "Cannot set '%s': %s" % [property, String(parsed["reason"])], "error_code": -32602})
+		return
+	node.set(property, parsed["value"])
 	_respond({
 		"node_path": _rel(node),
 		"property": property,
@@ -599,10 +620,16 @@ func _call_node_method(params: Dictionary) -> void:
 	})
 
 
-## The eval wrapper. Its preamble is _EVAL_PREAMBLE_LINES long, so a parse error's
-## reported line maps back to the caller's own code as `line - _EVAL_PREAMBLE_LINES`.
-const _EVAL_WRAPPER := "extends Node\n\nvar output: Array = []\n\nfunc emit(value: Variant) -> void:\n\toutput.append(str(value))\n\nfunc run() -> void:\n%s\n"
-const _EVAL_PREAMBLE_LINES := 8
+## The eval wrapper is ExecSnippet.WRAPPER (why run() is untyped is there). Its
+## preamble is _EVAL_PREAMBLE_LINES long, so a parse error's reported line maps
+## back to the caller's own code as `line - _EVAL_PREAMBLE_LINES`.
+const _EVAL_PREAMBLE_LINES := ExecSnippet.PREAMBLE_LINES
+## How long runtime.eval waits for a snippet suspended at an `await` to finish.
+## Kept under the editor hop's 10 s eval timeout (runtime_commands._eval), so a
+## snippet still waiting is answered from here, with what it emitted, rather
+## than by the editor's generic timeout. The direct channel's CLI deadline is
+## longer still.
+const EVAL_AWAIT_SEC := 8.0
 
 
 func _execute_script(params: Dictionary) -> void:
@@ -610,35 +637,31 @@ func _execute_script(params: Dictionary) -> void:
 	if code.is_empty():
 		_respond({"error": "code is required"})
 		return
-	var wrapped := _EVAL_WRAPPER % _indent(code)
+	var wrapped := ExecSnippet.WRAPPER % _indent(code)
 	var since: int = _error_log.next_seq() if _error_log != null else 0
 	var script := _compile_off_main_thread(wrapped)
 	if script == null:
 		_respond({"error": "Script compilation failed%s" % _compile_failure_detail(since)})
 		return
-	var node := Node.new()
-	node.set_script(script)
-	add_child(node)
 	var run_since: int = _error_log.next_seq() if _error_log != null else 0
-	if node.has_method("run"):
-		node.run()
-	var out: Variant = node.get("output")
-	node.queue_free()
-	var output: Array = out if out is Array else []
-	# A runtime fault aborts run() and reports nothing here; the error log is
-	# the only place the engine wrote the reason. Below 4.5 there is no log and
-	# the reply says so rather than reading as a clean run.
-	if _error_log == null:
-		_respond({"output": output, "error_capture": "unavailable"})
+	# The wait yields frames, so _eval_pending keeps both channels from
+	# dispatching the next request mid-eval. A snippet with no await returns
+	# within this frame, before anything could read the flag.
+	_eval_pending = true
+	var outcome: Dictionary = await ExecSnippet.run(self, script, EVAL_AWAIT_SEC)
+	_eval_pending = false
+	# A runtime fault aborts run() and reports nothing there; the error log is
+	# the only place the engine wrote the reason. Below 4.5 there is no log, and
+	# ExecSnippet.reply says so rather than reading as a clean run.
+	var ran: Dictionary = {"aborted": false, "errors": []}
+	if _error_log != null:
+		ran = ExecErrors.classify(_error_log.poll(run_since, false).errors, ExecErrors.script_file(script), _EVAL_PREAMBLE_LINES)
+	var reply: Dictionary = ExecSnippet.reply(outcome, ran, _error_log != null, EVAL_AWAIT_SEC)
+	if reply.has("error"):
+		var err: Dictionary = reply["error"]
+		_respond({"error": err["message"], "error_code": err["code"], "error_data": err["data"]})
 		return
-	var ran: Dictionary = ExecErrors.classify(_error_log.poll(run_since, false).errors, ExecErrors.script_file(script), _EVAL_PREAMBLE_LINES)
-	if ran["aborted"]:
-		_respond({"error": ExecErrors.abort_text(ran), "error_code": -32603, "error_data": {"output": output, "errors": ran["errors"]}})
-		return
-	var response := {"output": output}
-	if not ran["errors"].is_empty():
-		response["errors"] = ran["errors"]
-	_respond(response)
+	_respond(reply["result"])
 
 
 func _indent(code: String) -> String:
@@ -778,7 +801,7 @@ func _capture_frames(params: Dictionary) -> void:
 
 
 func _process_capture() -> void:
-	if FileAccess.file_exists(REQUEST_PATH):
+	if FileAccess.file_exists(_request_path):
 		_state = State.IDLE
 		_handle_request()
 		return
@@ -872,7 +895,7 @@ func _cmd_monitor(params: Dictionary) -> void:
 
 
 func _process_monitor() -> void:
-	if FileAccess.file_exists(REQUEST_PATH):
+	if FileAccess.file_exists(_request_path):
 		_state = State.IDLE
 		_handle_request()
 		return
@@ -1012,6 +1035,23 @@ func _replay_recording(params: Dictionary) -> void:
 	if speed <= 0.0:
 		speed = 1.0
 
+	# Check every key name before the first event fires, so a typo refuses the
+	# replay instead of playing it with KEY_NONE in place of that key. An empty
+	# keycode stays allowed: the recorder writes "" for a key with no keycode.
+	for i in events.size():
+		var event_data: Variant = events[i]
+		if not event_data is Dictionary or String((event_data as Dictionary).get("type", "")) != "key":
+			continue
+		var key_name := str((event_data as Dictionary).get("keycode", ""))
+		if key_name.is_empty():
+			continue
+		var check := KeyNames.resolve(key_name)
+		if not check["ok"]:
+			var data: Dictionary = check["data"]
+			data["event"] = i
+			_respond({"error": "events[%d]: %s" % [i, check["message"]], "error_code": -32602, "error_data": data})
+			return
+
 	var start_msec := Time.get_ticks_msec()
 	for event_data in events:
 		if not event_data is Dictionary:
@@ -1039,7 +1079,7 @@ func _reconstruct_event(data: Dictionary) -> InputEvent:
 			var event := InputEventKey.new()
 			var keycode_str: String = data.get("keycode", "")
 			if not keycode_str.is_empty():
-				event.keycode = OS.find_keycode_from_string(keycode_str)
+				event.keycode = KeyNames.keycode(keycode_str)
 			event.pressed = data.get("pressed", true)
 			event.shift_pressed = data.get("shift", false)
 			event.ctrl_pressed = data.get("ctrl", false)
@@ -1634,7 +1674,7 @@ func _move_to(params: Dictionary) -> void:
 
 
 func _process_move_to(delta: float) -> void:
-	if FileAccess.file_exists(REQUEST_PATH):
+	if FileAccess.file_exists(_request_path):
 		_finish_move_to(false, "Aborted by new command")
 		_state = State.IDLE
 		_handle_request()
@@ -1800,7 +1840,7 @@ func _make_signal_callback(node_path_str: String, sig_name: String, arg_count: i
 
 
 func _process_watch_signals() -> void:
-	if FileAccess.file_exists(REQUEST_PATH):
+	if FileAccess.file_exists(_request_path):
 		_finish_watch_signals()
 		_state = State.IDLE
 		_handle_request()

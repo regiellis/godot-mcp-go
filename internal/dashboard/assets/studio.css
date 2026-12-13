@@ -1,0 +1,102 @@
+/* Studio shared panel primitives. Same "instrument cockpit" language as
+   app.css: flat white blocks on the field, 1px gridline gaps,
+   hairline rules, zero radius, no shadows, mono for every value. Panel files
+   (panels/*.css) build on these classes and add only what is theirs. */
+
+/* The page is exactly the viewport: the topbar stays put and each tab scrolls
+   inside its own panes (app.css lets body grow, which pushed the topbar off
+   screen on a long panel). */
+body { height: 100vh; min-height: 0; overflow: hidden; }
+.stage { overflow: hidden; }
+#overview { overflow-y: auto; }
+
+/* A panel section fills the stage. */
+.stage > section.sp { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+.sp-root { flex: 1; display: flex; flex-direction: column; min-height: 0; }
+
+/* Toolbar: one strip of controls under the topbar. */
+.sp-toolbar {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 10px 22px; background: var(--panel); border-bottom: 1px solid var(--gridline);
+}
+.sp-toolbar .sp-spacer { flex: 1; }
+
+/* Panes: gridline-separated columns that scroll on their own. */
+.sp-split { flex: 1; display: grid; gap: 1px; background: var(--gridline); min-height: 0; }
+.sp-split.two { grid-template-columns: minmax(260px, 1fr) 2fr; }
+.sp-split.three { grid-template-columns: minmax(240px, 1fr) 2fr minmax(260px, 1fr); }
+.sp-pane { background: var(--panel); padding: 16px 22px; overflow: auto; min-height: 0; }
+.sp-pane-head {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
+  padding-bottom: 8px; margin-bottom: 10px; border-bottom: 2px solid var(--ink);
+}
+.sp-pane-title { font-size: 10px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+.sp-pane-sub { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+
+/* Controls. */
+.sp-btn {
+  font: 600 11px/1 var(--sans); letter-spacing: .06em; text-transform: uppercase;
+  padding: 7px 12px; border: 1px solid var(--ink); background: var(--panel); color: var(--ink);
+  cursor: pointer; border-radius: 0;
+}
+.sp-btn:hover { background: var(--hair2); }
+.sp-btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+.sp-btn.primary:hover { background: var(--primary-strong); }
+.sp-btn.danger { border-color: var(--err); color: var(--err); }
+.sp-btn:disabled { opacity: .45; cursor: default; }
+.sp-input, .sp-select, .sp-textarea {
+  font: 12px/1.4 var(--mono); padding: 6px 8px; border: 1px solid var(--mid);
+  background: var(--panel); color: var(--ink); border-radius: 0; min-width: 0;
+}
+.sp-input:focus, .sp-select:focus, .sp-textarea:focus { outline: 2px solid var(--primary); outline-offset: -1px; }
+.sp-textarea { width: 100%; resize: vertical; min-height: 80px; }
+.sp-label { font-size: 10px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+
+/* Lists and trees: one row per item, hairline-ruled, mono. */
+.sp-list { list-style: none; margin: 0; padding: 0; }
+.sp-row {
+  display: flex; align-items: center; gap: 8px; padding: 5px 6px;
+  border-bottom: 1px solid var(--hair2); font: 12px/1.4 var(--mono); cursor: default;
+}
+.sp-row.clickable { cursor: pointer; }
+.sp-row.clickable:hover { background: var(--hair2); }
+.sp-row.selected { background: var(--primary); color: #fff; }
+.sp-row.selected .sp-dim { color: #dbe8ff; }
+.sp-dim { color: var(--muted); }
+.sp-indent { display: inline-block; flex: none; }
+
+/* Key/value grid (inspectors, results). */
+.sp-kv { display: grid; grid-template-columns: minmax(120px, 34%) 1fr; }
+.sp-kv > .k, .sp-kv > .v { padding: 5px 6px; border-bottom: 1px solid var(--hair2); font: 12px/1.4 var(--mono); }
+.sp-kv > .k { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sp-kv > .v { overflow-wrap: anywhere; }
+.sp-kv > .v .sp-input { width: 100%; }
+
+/* Preformatted JSON / logs. */
+.sp-pre {
+  margin: 0; padding: 10px 12px; background: var(--hair2); border-left: 3px solid var(--mid);
+  font: 11.5px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; max-height: 60vh; overflow: auto;
+}
+
+/* Chips reuse app.css (.err-chip); a neutral chip for groups and types. */
+.sp-chip {
+  display: inline-block; padding: 1px 6px; font: 600 10px/1.6 var(--mono);
+  color: var(--chip-fg); background: var(--chip-bg); text-transform: lowercase;
+}
+.sp-chip.ok { color: var(--ok); }
+.sp-chip.accent { color: #fff; background: var(--primary); }
+
+/* States. */
+.sp-empty { color: var(--muted); font-size: 12.5px; padding: 22px; line-height: 1.6; }
+.sp-empty code { font-family: var(--mono); color: var(--ink); }
+.sp-error {
+  margin: 8px 0; padding: 8px 10px; background: var(--err-wash); color: var(--err-ink);
+  border-left: 4px solid var(--err); font: 12px/1.5 var(--mono); overflow-wrap: anywhere;
+}
+.sp-error-hint { margin-top: 4px; color: var(--ink); }
+.sp-offline {
+  padding: 10px 22px; background: var(--err-wash); color: var(--err-ink);
+  font: 600 11px/1.4 var(--sans); letter-spacing: .08em; text-transform: uppercase;
+  border-bottom: 1px solid var(--err-line);
+}
+.sp-busy { color: var(--muted); font: 11px/1.4 var(--mono); }

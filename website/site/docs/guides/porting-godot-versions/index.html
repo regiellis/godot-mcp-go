@@ -2,11 +2,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Porting between Godot versions · Swallowtail</title><meta name="description" content="Moving a 4.x project up to 4.7 with evidence on both sides: a replayable baseline drive, the per-minor break list, and a measured noise floor to read the after numbers against.">
+<title>Porting between Godot versions · Swallowtail</title><meta name="description" content="Moving a 4.x project up to 4.8 with evidence on both sides: a replayable baseline drive, the per-minor break list, and a measured noise floor to read the after numbers against.">
 <link rel="icon" type="image/png" href="/godot-mcp-go/brand/swallowtail-butler.png">
 <meta property="og:type" content="website">
 <meta property="og:title" content="Porting between Godot versions · Swallowtail">
-<meta property="og:description" content="Moving a 4.x project up to 4.7 with evidence on both sides: a replayable baseline drive, the per-minor break list, and a measured noise floor to read the after numbers against.">
+<meta property="og:description" content="Moving a 4.x project up to 4.8 with evidence on both sides: a replayable baseline drive, the per-minor break list, and a measured noise floor to read the after numbers against.">
 <meta property="og:image" content="https://regiellis.github.io/godot-mcp-go/brand/swallowtail-og.png">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://regiellis.github.io/godot-mcp-go/brand/swallowtail-og.png">
@@ -109,7 +109,7 @@
 <li data-scope-wv7whodv>
 <a href="/godot-mcp-go/docs/gotchas" class="nav-link" data-scope-wv7whodv>Live-engine gotchas</a></li>
 <li data-scope-wv7whodv>
-<a href="/godot-mcp-go/docs/dashboard" class="nav-link" data-scope-wv7whodv>Live dashboard</a></li>
+<a href="/godot-mcp-go/docs/dashboard" class="nav-link" data-scope-wv7whodv>Studio</a></li>
 </ul>
 </div>
 <div class="nav-group" data-scope-wv7whodv>
@@ -257,13 +257,13 @@
 <script defer src="/godot-mcp-go/assets/copy-page.js"></script></div>
 <header class="page-head" data-scope-ccykbmgk>
 <h1 data-scope-ccykbmgk>Porting between Godot versions</h1>
-<p class="page-desc" data-scope-ccykbmgk>Moving a 4.x project up to 4.7 with evidence on both sides: a replayable baseline drive, the per-minor break list, and a measured noise floor to read the after numbers against.</p>
+<p class="page-desc" data-scope-ccykbmgk>Moving a 4.x project up to 4.8 with evidence on both sides: a replayable baseline drive, the per-minor break list, and a measured noise floor to read the after numbers against.</p>
 </header>
-<p>Moving a project from an older 4.x release to 4.7 is a reimport plus a short list of real breaks.
+<p>Moving a project from an older 4.x release to 4.8 is a reimport plus a short list of real breaks.
 What decides whether the port succeeded happens on either side of that: a recorded picture of how
 the game behaved before, and the same drive replayed after. <code>swallowtail</code> runs the game, drives it,
 and reads state back, so the comparison is frames and numbers instead of memory.</p>
-<p>Scope is <strong>4.3 and up to 4.7</strong>, the range the addon runs in. Godot 3 projects are out of scope.</p>
+<p>Scope is <strong>4.3 and up to 4.8</strong>, the range the addon runs in. Godot 3 projects are out of scope.</p>
 <p>Confirm anything below against the running build (<code>engine version</code>, <code>engine class-info --class TileMap</code>) rather than against this page. The shapes are stable and the signatures move.</p>
 <h2 id="the-upgrade-pipeline">The <code>upgrade</code> pipeline<a class="heading-anchor" aria-hidden="" tabindex="-1" data-search-ignore="all" href="#the-upgrade-pipeline">#</a></h2>
 <p><code>swallowtail upgrade &#x3C;phase></code> runs the six phases below as commands. Each phase is a gate: it does
@@ -352,6 +352,14 @@ has no replacement at all.</p>
 the old editor. Two binaries have to be on disk; the commands take both explicitly and guess
 neither. The headless editor <code>open</code> launches stays up afterwards, because <code>fix</code> and <code>verify</code> drive
 it; close it yourself once the port is done (<code>status</code> names its pid).</p>
+<p><strong>Every Godot a phase waits on comes up under <code>launch</code>’s policy</strong>: the editor <code>open</code> and <code>verify</code>
+start, and the game a scenario drive starts in <code>baseline</code>, <code>fix</code> and <code>verify</code>. A running editor is
+used, a booting one is waited on, and only a crashed or closed verdict starts one. If the log shows
+Godot’s own <code>project.godot</code> load error, the wait ends at once, the phase stops the process tree it
+started, and the failure lands in the phase’s report (<code>open.json</code>, <code>verify.json</code>, or the drive’s
+capture) as a <code>launch</code> block carrying the log’s <code>ERROR</code> lines, beside a <code>failure</code> line; the phase
+exits 1. A timeout alone leaves the child running, since a first import can outlast it. <code>fix</code> and
+<code>verify</code> refuse an <code>open.json</code> that records a failure, because its counts describe nothing.</p>
 <p><strong>Verification.</strong> The pipeline was driven end to end on 2026-08-30 against a copy of the
 <code>starter-kit-basic-scene</code> project carrying six planted breakages: a <code>TileMap</code> with two layers and
 six painted cells, two scripts using <code>@export_file</code> beside a <code>res://</code> prefix test, a
@@ -407,12 +415,30 @@ compatibility is not held across minors. The changes that cost hand work:</p>
 <tr>
 <td>4.4</td><td>typed <code>Dictionary</code></td><td>an untyped <code>JSON.parse_string</code> result no longer assigns into one</td></tr>
 <tr>
-<td>4.5</td><td>Android C# export requires .NET 9</td><td>other platforms stay on .NET 8</td></tr>
+<td>4.5</td><td>Android C# export requires .NET 9</td><td>other platforms stay on .NET 8 until 4.8</td></tr>
 <tr>
 <td>4.7</td><td>nothing breaking listed for GDScript</td><td>a 4.6 project opens, compiles, and runs as it is; one live port compiled 7 of 7 scripts with no edit, leaving reimport and resave as the whole job</td></tr>
+<tr>
+<td>4.8</td><td>new native methods collide with script names: <code>BaseButton</code> gained <code>press()</code></td><td>a script on a button with its own <code>press()</code> stops compiling, and so does every scene that loads it; rename the method</td></tr>
+<tr>
+<td>4.8</td><td><code>Image.compress</code> and <code>compress_from_channels</code> take a <code>CompressProfile</code> where they took an <code>ASTCFormat</code></td><td>a call passing <code>Image.ASTC_FORMAT_*</code> is a parse error; pass an <code>Image.COMPRESS_PROFILE_*</code> value</td></tr>
+<tr>
+<td>4.8</td><td><code>Node3D</code> no longer calls <code>_enter_world</code> and <code>_exit_world</code></td><td>nothing reports it and the code never runs; handle <code>NOTIFICATION_ENTER_WORLD</code> and <code>NOTIFICATION_EXIT_WORLD</code></td></tr>
+<tr>
+<td>4.8</td><td>a script can no longer extend its own inner class by name (<code>extends Inner</code>)</td><td>a parse error; move the class to its own file</td></tr>
+<tr>
+<td>4.8</td><td>editor main screens became docks</td><td><code>EditorInterface.get_editor_main_screen()</code> returns an empty container, so an editor plugin reading its children finds nothing</td></tr>
+<tr>
+<td>4.8</td><td>C# requires .NET 10</td><td>every C# project, on every platform: install the SDK and retarget the <code>.csproj</code> to <code>net10.0</code>; Visual Studio users need the 2026 version</td></tr>
+<tr>
+<td>4.8</td><td><code>Alt+Enter</code> toggles fullscreen in every game, through the built-in <code>ui_toggle_fullscreen</code> action</td><td>a game with its own fullscreen option falls out of step with the window; read the window mode back, or turn off <code>display/window/size/enable_toggle_fullscreen_shortcut</code></td></tr>
+<tr>
+<td>4.8</td><td><code>ClassDB.can_instantiate</code> answers false for a <code>class_name</code> script</td><td>code that looked up script classes through it stops finding them; use <code>ProjectSettings.get_global_class_list()</code></td></tr>
+<tr>
+<td>4.8</td><td>the Android build template moved its files under <code>android/build/dataLib</code></td><td>an edited <code>GodotApp.java</code> or <code>res/</code> in the old place is no longer used; move the edits across</td></tr>
 </tbody>
 </table>
-<p>The project config version does not change inside 4.x (<code>config_version=5</code>), so 4.7 shows no
+<p>The project config version does not change inside 4.x (<code>config_version=5</code>), so 4.8 shows no
 conversion dialog. It reimports the whole project and regenerates <code>.godot/</code>, which takes minutes on
 a large project and floods the error panel with warnings that mostly clear on the second pass. A
 project older than 4.2 gets one extra dialog about mesh compression: <strong>Restart &#x26; Upgrade</strong> writes
@@ -450,20 +476,19 @@ finding rather than one that was already broken. It requires a clean tree, write
 before the check turns “must come back empty” into a judgement call, and installing without
 committing mixes the addon’s own files into a port diff that later has to be read as one migration.
 The rollback branch and tag are <code>upgrade open</code>’s first act, before it launches anything.</p>
-<p>Each third-party addon needs its own 4.7 answer before the editor opens, because the first launch
+<p>Each third-party addon needs its own 4.8 answer before the editor opens, because the first launch
 enables what is already enabled and runs its code. A <strong>GDExtension</strong> addon (a <code>.gdextension</code> file
 beside platform binaries) is the one that can hard-block the port: those binaries are compiled
 against a specific engine ABI, and only the addon’s author can rebuild them. Note each addon’s
-version and its stated Godot support, and disable any that has no 4.7 build before the first open.</p>
-<p>The rollback point has to exist <strong>before</strong> the first launch. Opening in 4.7 rewrites <code>project.godot</code>
+version and its stated Godot support, and disable any that has no 4.8 build before the first open.</p>
+<p>The rollback point has to exist <strong>before</strong> the first launch. Opening in 4.8 rewrites <code>project.godot</code>
 (its own settings, and the section order they are written in) and resaves scenes as it touches them.
 It does <strong>not</strong> rewrite <code>config/features</code>: that string keeps naming whichever version last saved the
 project, so a fully ported project still reports 4.2 to everything that reads the file, this doc’s
 own first command included. Phase 5 sets it.</p>
 <h2 id="phase-2-record-the-baseline">Phase 2: record the baseline<a class="heading-anchor" aria-hidden="" tabindex="-1" data-search-ignore="all" href="#phase-2-record-the-baseline">#</a></h2>
 <p>A screenshot proves one frame. What catches a regression is a <strong>drive</strong>, written once and replayed
-identically on both sides of the port. <code>test run-scenario</code> takes that drive as a JSON step list, so
-keep the list in a file and reuse it verbatim later.</p>
+identically on both sides of the port. Keep it in a file and reuse it verbatim later.</p>
 <p><strong>Build:</strong></p>
 <div class="expressive-code">
 <figure class="frame"><figcaption class="header"></figcaption><pre data-language="plaintext"><code><div class="ec-line"><div class="code"><span style="--0:#e1e4e8;--1:#24292e">swallowtail upgrade baseline --old-godot &#x3C;old binary> --scenario drive.json</span></div></div></code></pre><div class="copy">
@@ -479,10 +504,39 @@ debug build. It records every value the drive read, the screenshots, and <code>r
 <code>.godot/upgrade/baseline/</code>, and <code>upgrade verify</code> replays the identical file later. Without
 <code>--scenario</code> it records <code>--frames</code> frames with <code>--write-movie</code> at a fixed 60 fps and quits, which
 gives a frame sequence to compare and the run log’s own error lines.</p>
-<p><strong>One difference from the hand-run path is worth knowing.</strong> The command reads an <code>assert</code> step as a
-measurement: it records what the property held and does not judge it. Whether a value satisfied an
-operator on the old build says nothing about the port, and the recorded number is what the delta
-table diffs. Run <code>test run-scenario</code> in the editor when you want the assertions themselves.</p>
+<p><strong>The drive file is baseline’s own format, not <code>test run-scenario</code>’s.</strong> It borrows run-scenario’s
+step types and the keys the game’s direct channel can replay, refuses the ones it cannot, and adds
+what a measurement needs. A file is a JSON array of steps, or <code>{"steps": [...]}</code>:</p>
+<table>
+<thead>
+<tr>
+<th>Step</th><th>Keys</th><th>Beyond run-scenario</th><th>Refused run-scenario keys</th></tr>
+</thead>
+<tbody>
+<tr>
+<td><code>wait</code></td><td><code>seconds</code> (0.5 when absent)</td><td></td><td><code>node_path</code>, <code>timeout</code>, <code>poll_frames</code></td></tr>
+<tr>
+<td><code>input</code></td><td><code>action</code>, <code>pressed</code>, <code>strength</code>, <code>auto_release</code>; or <code>keycode</code>, <code>pressed</code>, <code>auto_release</code></td><td><code>auto_release</code> with <code>keycode</code></td><td><code>shift</code>, <code>ctrl</code>, <code>alt</code>, <code>frame_delay</code>, <code>consume_timeout</code></td></tr>
+<tr>
+<td><code>assert</code></td><td><code>node_path</code>, one of <code>property</code> or <code>properties</code>, <code>expected</code>, <code>operator</code></td><td><code>properties</code></td><td><code>text</code>, <code>partial</code></td></tr>
+<tr>
+<td><code>measure</code></td><td><code>node_path</code>, one of <code>property</code> or <code>properties</code></td><td>the whole step</td><td></td></tr>
+<tr>
+<td><code>screenshot</code></td><td>none</td><td></td><td><code>save_path</code>, <code>half_resolution</code></td></tr>
+</tbody>
+</table>
+<p>An <code>assert</code> step is read as a measurement: it records what the property held and does not judge it,
+so <code>expected</code> and <code>operator</code> are accepted and ignored. Whether a value satisfied an operator on the
+old build says nothing about the port, and the recorded number is what the delta table diffs.
+<code>measure</code> records the same thing without an assertion’s keys. A screenshot is named after its step
+index (<code>shot05.png</code>), which is how <code>verify</code> pairs its frames with baseline’s, so a <code>save_path</code> has
+nowhere to go. Any other key or type is refused before anything launches, with the step index, the
+key, a did-you-mean where one is close, and the keys that step takes. Until 2026-12-03 an unknown
+key was dropped without a word, so a typo replayed as a default and read as a clean run.</p>
+<p>So the two paths do not share one file. <code>test run-scenario</code> refuses <code>measure</code> and <code>properties</code>, and
+<code>baseline</code> refuses a wait on a node, modifier keys, frame pacing, a text assert and <code>save_path</code>. A
+list that keeps to the keys both take (the hand-run list below is one) runs on both. Run
+<code>test run-scenario</code> in the editor when you want the assertions themselves.</p>
 <p>Run by hand (in the old editor, addon installed and enabled):</p>
 <div class="expressive-code">
 <figure class="frame"><figcaption class="header"></figcaption><pre data-language="plaintext"><code><div class="ec-line"><div class="code"><span style="--0:#e1e4e8;--1:#24292e">scene play --mode main</span></div></div><div class="ec-line"><div class="code"><span style="--0:#e1e4e8;--1:#24292e">test run-scenario --steps '[</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#e1e4e8;--1:#24292e">  </span></span><span style="--0:#e1e4e8;--1:#24292e">{"type":"wait","seconds":1.0},</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#e1e4e8;--1:#24292e">  </span></span><span style="--0:#e1e4e8;--1:#24292e">{"type":"input","action":"move_right","pressed":true,"auto_release":false},</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#e1e4e8;--1:#24292e">  </span></span><span style="--0:#e1e4e8;--1:#24292e">{"type":"wait","seconds":1.5},</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#e1e4e8;--1:#24292e">  </span></span><span style="--0:#e1e4e8;--1:#24292e">{"type":"input","action":"move_right","pressed":false},</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#e1e4e8;--1:#24292e">  </span></span><span style="--0:#e1e4e8;--1:#24292e">{"type":"assert","node_path":"Player","property":"global_position","expected":"Vector2(0, 0)","operator":"neq"},</span></div></div><div class="ec-line"><div class="code"><span class="indent"><span style="--0:#e1e4e8;--1:#24292e">  </span></span><span style="--0:#e1e4e8;--1:#24292e">{"type":"screenshot"}</span></div></div><div class="ec-line"><div class="code"><span style="--0:#e1e4e8;--1:#24292e">]'</span></div></div><div class="ec-line"><div class="code"><span style="--0:#e1e4e8;--1:#24292e">runtime get --node-path Player --properties '["global_position","velocity"]'</span></div></div><div class="ec-line"><div class="code"><span style="--0:#e1e4e8;--1:#24292e">runtime screenshot --save-path user://baseline_level_01.png</span></div></div><div class="ec-line"><div class="code"><span style="--0:#e1e4e8;--1:#24292e">scene stop</span></div></div></code></pre><div class="copy">
@@ -527,10 +581,10 @@ frames the same thing:</p>
 <p>Write down the camera arguments with the image. Reproducing the pose is the whole value of the shot.</p>
 <p>This needs the addon installed and enabled in the old editor, so check that it binds before
 planning around it: install it, enable the plugin, and run <code>swallowtail status</code> until the verdict
-reads <code>running</code>. If it never does, capture the baseline as the first thing after the 4.7 open,
+reads <code>running</code>. If it never does, capture the baseline as the first thing after the 4.8 open,
 before any fix lands. That baseline is weaker, because the reimport already happened, and it still
 beats porting blind.</p>
-<h2 id="phase-3-open-in-47-and-harvest-the-error-list">Phase 3: open in 4.7 and harvest the error list<a class="heading-anchor" aria-hidden="" tabindex="-1" data-search-ignore="all" href="#phase-3-open-in-47-and-harvest-the-error-list">#</a></h2>
+<h2 id="phase-3-open-in-48-and-harvest-the-error-list">Phase 3: open in 4.8 and harvest the error list<a class="heading-anchor" aria-hidden="" tabindex="-1" data-search-ignore="all" href="#phase-3-open-in-48-and-harvest-the-error-list">#</a></h2>
 <p><strong>One editor.</strong> Check the verdict before launching, and never stack a second instance.</p>
 <p><strong>Build:</strong></p>
 <div class="expressive-code">
@@ -593,7 +647,7 @@ the debugger’s stack when available. A category that passes lands as one commi
 that do not.</p>
 <p>The mechanical categories are <code>renames</code>, <code>export_file</code>, <code>typed_dictionary</code>, <code>tilemap</code>, <code>settings</code>,
 and <code>uid</code>. Everything else <code>open</code> found is a report a person acts on, and <code>fix</code> says so rather than
-guessing. The rename table itself ships report-only, because every symbol the 4.3-to-4.7 range
+guessing. The rename table itself ships report-only, because every symbol the 4.3-to-4.8 range
 changed either drops an argument or has no replacement, and neither is a text substitution.</p>
 <p>Run by hand, once per category:</p>
 <div class="expressive-code">
@@ -683,7 +737,7 @@ next month. What the pass is actually adopting depends on where the project came
 adoption, and the new files beside every script and scene are the deliverable.</li>
 <li>
 <strong>4.4 or newer</strong>: the sidecars are already there and already committed. The resave is text-format
-adoption instead, which in 4.7 means the <code>unique_id</code> attribute on every node and the dropped
+adoption instead, which from 4.7 means the <code>unique_id</code> attribute on every node and the dropped
 <code>load_steps</code> header.</li>
 </ul>
 <p><strong>Build:</strong></p>
@@ -736,14 +790,14 @@ older release than the one being ported to, and <code>fix</code> writes the targ
 renderer strings the project already used, through <code>project set-setting</code> in the open editor.</p>
 <p>Run by hand, plus any setting that moved:</p>
 <div class="expressive-code">
-<figure class="frame"><figcaption class="header"></figcaption><pre data-language="plaintext"><code><div class="ec-line"><div class="code"><span style="--0:#e1e4e8;--1:#24292e">project settings --filter anti_alias        # find where a setting moved to</span></div></div><div class="ec-line"><div class="code"><span style="--0:#e1e4e8;--1:#24292e">project set-setting --key rendering/anti_aliasing/quality/msaa_3d --value 2</span></div></div><div class="ec-line"><div class="code"><span style="--0:#e1e4e8;--1:#24292e">project set-setting --key application/config/features --value '["4.7", "Forward Plus"]'</span></div></div></code></pre><div class="copy">
+<figure class="frame"><figcaption class="header"></figcaption><pre data-language="plaintext"><code><div class="ec-line"><div class="code"><span style="--0:#e1e4e8;--1:#24292e">project settings --filter anti_alias        # find where a setting moved to</span></div></div><div class="ec-line"><div class="code"><span style="--0:#e1e4e8;--1:#24292e">project set-setting --key rendering/anti_aliasing/quality/msaa_3d --value 2</span></div></div><div class="ec-line"><div class="code"><span style="--0:#e1e4e8;--1:#24292e">project set-setting --key application/config/features --value '["4.8", "Forward Plus"]'</span></div></div></code></pre><div class="copy">
 <div aria-live="polite">
 </div>
 <button title="Copy to clipboard" data-copied="Copied!"><div>
 </div>
 </button></div>
 </figure></div>
-<p>Never hand-edit <code>project.godot</code>. The 4.7 editor rewrites the file on open and on any settings
+<p>Never hand-edit <code>project.godot</code>. The 4.8 editor rewrites the file on open and on any settings
 write, and a hand edit made alongside that rewrite is easy to lose without noticing.</p>
 <p><strong>The feature tag survives every rewrite that is not a settings write.</strong> Opening the project and
 resaving its scenes leaves <code>config/features</code> naming whichever version last saved it, so a fully
@@ -754,7 +808,7 @@ or <code>GL Compatibility</code> beside the version). Every port needs this line
 <h3 id="c-projects">C# projects<a class="heading-anchor" aria-hidden="" tabindex="-1" data-search-ignore="all" href="#c-projects">#</a></h3>
 <p><strong>Build:</strong></p>
 <div class="expressive-code">
-<figure class="frame"><figcaption class="header"></figcaption><pre data-language="plaintext"><code><div class="ec-line"><div class="code"><span style="--0:#e1e4e8;--1:#24292e">csharp info                          # dotnet SDK, .NET editor build, csproj state</span></div></div><div class="ec-line"><div class="code"><span style="--0:#e1e4e8;--1:#24292e">script edit --path Game.csproj --replacements '[{"search":"Godot.NET.Sdk/4.2.0","replace":"Godot.NET.Sdk/4.7.0"}]'</span></div></div><div class="ec-line"><div class="code"><span style="--0:#e1e4e8;--1:#24292e">csharp build --timeout 300</span></div></div><div class="ec-line"><div class="code"><span style="--0:#e1e4e8;--1:#24292e">script validate --path res://Player.cs</span></div></div></code></pre><div class="copy">
+<figure class="frame"><figcaption class="header"></figcaption><pre data-language="plaintext"><code><div class="ec-line"><div class="code"><span style="--0:#e1e4e8;--1:#24292e">csharp info                          # dotnet SDK, .NET editor build, csproj state</span></div></div><div class="ec-line"><div class="code"><span style="--0:#e1e4e8;--1:#24292e">script edit --path Game.csproj --replacements '[{"search":"Godot.NET.Sdk/4.2.0","replace":"Godot.NET.Sdk/4.8.0"},{"search":"net6.0","replace":"net10.0"}]'</span></div></div><div class="ec-line"><div class="code"><span style="--0:#e1e4e8;--1:#24292e">csharp build --timeout 300</span></div></div><div class="ec-line"><div class="code"><span style="--0:#e1e4e8;--1:#24292e">script validate --path res://Player.cs</span></div></div></code></pre><div class="copy">
 <div aria-live="polite">
 </div>
 <button title="Copy to clipboard" data-copied="Copied!"><div>
@@ -763,7 +817,8 @@ or <code>GL Compatibility</code> beside the version). Every port needs this line
 </figure></div>
 <p>The <code>Godot.NET.Sdk</code> version in the <code>.csproj</code> has to match the engine, and a full rebuild is
 required rather than optional, since binary compatibility is not held across minors. Android
-exports from 4.5 onward need .NET 9 while the other platforms stay on .NET 8. Running C# at all
+exports from 4.5 onward need .NET 9 while the other platforms stay on .NET 8, and from 4.8 every
+platform needs .NET 10: a <code>.csproj</code> still targeting <code>net8.0</code> fails its restore. Running C# at all
 needs a Godot .NET editor build plus the dotnet SDK.</p>
 <h2 id="phase-6-verify-against-the-baseline">Phase 6: verify against the baseline<a class="heading-anchor" aria-hidden="" tabindex="-1" data-search-ignore="all" href="#phase-6-verify-against-the-baseline">#</a></h2>
 <p><strong>Build:</strong></p>
@@ -816,12 +871,12 @@ spread is worth opening the frame pair for. Anything inside it is timing.</p>
 <p><code>scene validate</code> catches the break a reimport produces most quietly. An AnimationPlayer track whose
 node path stopped resolving plays nothing, reports nothing, and looks identical in a still frame.</p>
 <h2 id="land-it-as-one-commit">Land it as one commit<a class="heading-anchor" aria-hidden="" tabindex="-1" data-search-ignore="all" href="#land-it-as-one-commit">#</a></h2>
-<p>The 4.7 editor resaves a <code>.tscn</code> or <code>.tres</code> whenever it touches one, so the diff grows on its own
+<p>The 4.8 editor resaves a <code>.tscn</code> or <code>.tres</code> whenever it touches one, so the diff grows on its own
 while the port runs. Two consequences worth planning for:</p>
 <ul>
 <li>
-<strong>The scene text format itself changed</strong>. 4.7.2 writes a <code>unique_id</code> attribute on every node and
-drops <code>load_steps</code> from the <code>[gd_scene]</code> header, so a scene the editor merely opened comes back
+<strong>The scene text format itself changed</strong>. 4.7.2 and later write a <code>unique_id</code> attribute on every node and
+drop <code>load_steps</code> from the <code>[gd_scene]</code> header, so a scene the editor merely opened comes back
 changed. Expect the resave noise and read it as format, not as damage.</li>
 <li>
 <strong>Keep feature work out of the port branch</strong>. Land the whole migration as one labeled commit
@@ -832,10 +887,10 @@ broke this” from “the feature broke this”.</li>
 <p>Each phase command already enforces the items above it, and its report names what it read. This is
 the list for a port run by hand, and the list to read a report against.</p>
 <ul>
-<li>Rollback branch or tag exists <strong>before</strong> the first 4.7 launch, and the addon install is its own
+<li>Rollback branch or tag exists <strong>before</strong> the first 4.8 launch, and the addon install is its own
 commit on top of a tree that was already clean.</li>
 <li>
-<code>config/features</code> version read; every <code>addons/</code> entry checked for 4.7 support, GDExtension ones first.</li>
+<code>config/features</code> version read; every <code>addons/</code> entry checked for 4.8 support, GDExtension ones first.</li>
 <li>Baseline recorded as a replayable <code>test run-scenario</code> step list, plus per-scene screenshots with
 their camera arguments and the <code>runtime get</code> numbers.</li>
 <li>Baseline run <strong>twice</strong>, both sets kept, and the spread between them used as the comparison threshold.</li>
@@ -849,7 +904,7 @@ their camera arguments and the <code>runtime get</code> numbers.</li>
 off the layer-indexed API.</li>
 <li>Every scene and resource resaved once so <code>.uid</code> files land in one pass, and committed.</li>
 <li>Settings changed through <code>project set-setting</code>, never by hand, <code>application/config/features</code> set
-to 4.7 plus the project’s renderer among them.</li>
+to 4.8 plus the project’s renderer among them.</li>
 <li>Baseline scenario replayed, screenshots compared, <code>runtime errors</code> clean, <code>scene validate</code> clean.</li>
 <li>One labeled migration commit, no feature work inside it.</li>
 </ul>
@@ -870,7 +925,7 @@ to 4.7 plus the project’s renderer among them.</li>
 <li class="toc-item depth-2" data-scope-p33bl5ka>
 <a href="#phase-2-record-the-baseline" data-toc="phase-2-record-the-baseline" data-scope-p33bl5ka>Phase 2: record the baseline</a></li>
 <li class="toc-item depth-2" data-scope-p33bl5ka>
-<a href="#phase-3-open-in-47-and-harvest-the-error-list" data-toc="phase-3-open-in-47-and-harvest-the-error-list" data-scope-p33bl5ka>Phase 3: open in 4.7 and harvest the error list</a></li>
+<a href="#phase-3-open-in-48-and-harvest-the-error-list" data-toc="phase-3-open-in-48-and-harvest-the-error-list" data-scope-p33bl5ka>Phase 3: open in 4.8 and harvest the error list</a></li>
 <li class="toc-item depth-2" data-scope-p33bl5ka>
 <a href="#phase-4-triage-by-category-not-file-by-file" data-toc="phase-4-triage-by-category-not-file-by-file" data-scope-p33bl5ka>Phase 4: triage by category, not file by file</a></li>
 <li class="toc-item depth-2" data-scope-p33bl5ka>

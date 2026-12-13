@@ -1,0 +1,25 @@
+{{define "panel-commands"}}<div class="sp-root cmd-root" id="cmd-root">
+  <div class="sp-offline" id="cmd-offline" hidden>Editor not reachable · RUN is off · start one with <code>swallowtail launch</code></div>
+  <div class="sp-split three cmd-split">
+    <div class="sp-pane cmd-left">
+      <div class="sp-pane-head">
+        <span class="sp-pane-title">Commands</span>
+        <span class="sp-pane-sub" id="cmd-count">&#8212;</span>
+      </div>
+      <input class="sp-input cmd-search" id="cmd-search" type="search" placeholder="/ search method or description" autocomplete="off" spellcheck="false" aria-label="Search commands">
+      <div class="cmd-list" id="cmd-list" role="listbox" aria-label="Commands"></div>
+    </div>
+    <div class="sp-pane cmd-center" id="cmd-center">
+      <div class="sp-empty" id="cmd-hint"><code>/</code> to search · <span id="cmd-hint-count">&#8212;</span> commands<br><span class="sp-dim">&#8593; &#8595; move · Enter selects</span></div>
+      <div id="cmd-detail" hidden></div>
+    </div>
+    <div class="sp-pane cmd-right">
+      <div class="sp-pane-head">
+        <span class="sp-pane-title">History</span>
+        <span class="sp-pane-sub"><span id="cmd-hist-count">0</span>/25 · <button class="cmd-link" id="cmd-hist-clear" type="button">clear</button></span>
+      </div>
+      <div id="cmd-history"></div>
+    </div>
+  </div>
+  <datalist id="cmd-nodepaths"></datalist>
+</div>{{end}}

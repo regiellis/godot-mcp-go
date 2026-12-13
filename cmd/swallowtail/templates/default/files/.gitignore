@@ -1,0 +1,19 @@
+# Godot 4 editor cache and the Android build template
+.godot/
+/android/
+
+# The swallowtail CLI copied into the project (rebuildable, not game content)
+/swallowtail
+/swallowtail.exe
+
+# Build output, renders and exports
+/output/
+
+# Tool caches and local environments
+__pycache__/
+.venv*/
+*.TMP
+
+# Local machine state
+.env
+.env.*

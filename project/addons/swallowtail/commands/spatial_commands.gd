@@ -57,25 +57,16 @@ func _v3_param(params: Dictionary, key: String, default: Vector3) -> Vector3:
 
 
 ## World-space AABB of `node`: union of its own and descendants' VisualInstance3D
-## AABBs, each transformed to global via 8 corners. Returns {has: bool, aabb: AABB}.
+## AABBs and GridMap used cells, each transformed to global via 8 corners. The one
+## implementation is base_command.world_aabb. Returns {has: bool, aabb: AABB}.
 func _world_aabb(node: Node) -> Dictionary:
-	var has := false
-	var acc := AABB()
-	var stack: Array = [node]
-	while not stack.is_empty():
-		var n: Node = stack.pop_back()
-		if n is VisualInstance3D:
-			var vi := n as VisualInstance3D
-			var local := vi.get_aabb()
-			var gt := vi.global_transform
-			var wa := AABB(gt * local.get_endpoint(0), Vector3.ZERO)
-			for i in range(1, 8):
-				wa = wa.expand(gt * local.get_endpoint(i))
-			acc = wa if not has else acc.merge(wa)
-			has = true
-		for c in n.get_children():
-			stack.append(c)
-	return {"has": has, "aabb": acc}
+	return world_aabb(node)
+
+
+## A node whose geometry this group measures: a VisualInstance3D, or a GridMap
+## (a Node3D whose cells are its geometry).
+func _is_measurable(n: Node) -> bool:
+	return n is VisualInstance3D or n is GridMap
 
 
 ## Bounds for a node, as [AABB, error_or_null, point_only].
@@ -86,13 +77,31 @@ func _world_aabb(node: Node) -> Dictionary:
 ## is BerthA from Approach?") unanswerable through this group at all. The
 ## fallback is flagged, never silent, so a caller can tell a real footprint from
 ## a point. Only a node with no transform at all is still refused.
+##
+## A GridMap with nothing to measure is refused, never read as a point: its
+## geometry IS its cells, so an empty one is not an anchor, and a zero-size box at
+## its origin is exactly the fake answer a GridMap room used to get.
 func _require_aabb(node: Node, label: String) -> Array:
 	var b := _world_aabb(node)
 	if b["has"]:
 		return [b["aabb"], null, false]
+	if node is GridMap:
+		var g := gridmap_local_aabb(node as Node3D)
+		var why: String = {
+			"no_mesh_library": "it has no mesh_library",
+			"no_used_cells": "it has no used cells",
+			"no_item_meshes": "none of its %d used cells holds an item with a mesh in its mesh_library" % int(g["cells"]),
+		}.get(g["reason"], g["reason"])
+		return [null, error(-32001, "%s is a GridMap with nothing to measure: %s" % [label, why], {
+			"node_kind": "GridMap",
+			"reason": g["reason"],
+			"used_cells": g["cells"],
+			"pivot": _v3s((node as Node3D).global_position),
+			"suggestion": "Assign a MeshLibrary and fill cells (gridmap.set_cell / gridmap.fill), or read its position with node.get",
+		}), false]
 	if node is Node3D:
 		return [AABB((node as Node3D).global_position, Vector3.ZERO), null, true]
-	return [null, error(-32001, "%s has no 3D visual geometry and is not a Node3D, so it has no position either (need a VisualInstance3D like MeshInstance3D/CSGShape3D, or at least a Node3D)" % label), false]
+	return [null, error(-32001, "%s has no 3D visual geometry and is not a Node3D, so it has no position either (need a VisualInstance3D like MeshInstance3D/CSGShape3D, a GridMap with cells, or at least a Node3D)" % label), false]
 
 
 func _all_visual_instances() -> Array:
@@ -103,7 +112,7 @@ func _all_visual_instances() -> Array:
 	var stack: Array = [root]
 	while not stack.is_empty():
 		var n: Node = stack.pop_back()
-		if n is VisualInstance3D:
+		if _is_measurable(n):
 			out.append(n)
 		for c in n.get_children():
 			stack.append(c)
@@ -138,6 +147,8 @@ func _bounds(params: Dictionary) -> Dictionary:
 	out["point_only"] = ab[2]
 	if node is Node3D:
 		out["pivot"] = _v3s((node as Node3D).global_position)
+	if node is GridMap:
+		out["gridmap_cells"] = gridmap_local_aabb(node as Node3D)["cells"]
 	return success(out)
 
 
@@ -414,7 +425,7 @@ func _flatten_visuals(root: Node) -> Array:
 	var stack: Array = [root]
 	while not stack.is_empty():
 		var n: Node = stack.pop_back()
-		if n is VisualInstance3D:
+		if _is_measurable(n):
 			out.append(n)
 		for c in n.get_children():
 			stack.append(c)
@@ -440,10 +451,12 @@ func _distribute(params: Dictionary) -> Dictionary:
 		var n := find_node_by_path(str(p))
 		if n == null or not n is Node3D:
 			return error_not_found("Node3D '%s'" % str(p), "all nodes must exist and be Node3D")
-		# Same point fallback as _require_aabb: a row of markers is a perfectly
-		# ordinary thing to distribute.
-		var ab := _world_aabb(n)
-		var center: Vector3 = (ab["aabb"] as AABB).get_center() if ab["has"] else (n as Node3D).global_position
+		# _require_aabb's point fallback: a row of markers is a perfectly ordinary
+		# thing to distribute. An empty GridMap is refused there, not centred on its pivot.
+		var ab := _require_aabb(n, "'%s'" % str(p))
+		if ab[1] != null:
+			return ab[1]
+		var center: Vector3 = (ab[0] as AABB).get_center()
 		nodes.append(n)
 		centers.append(center)
 
@@ -803,7 +816,7 @@ func _closest_point_on_triangle(p: Vector3, a: Vector3, b: Vector3, c: Vector3) 
 func get_command_docs() -> Dictionary:
 	return {
 		"spatial.bounds": {
-			"description": "Return a node's real world-space AABB (center/size/min/max as Vector3 strings) plus its pivot, from its VisualInstance3D geometry. A node with no visual geometry (Marker3D, a bare Node3D anchor) reads as a zero-size box at its origin, flagged point_only. A Light3D is a VisualInstance3D, so it reports its influence volume rather than a point, and spatial.relate against it will say it overlaps whatever it lights: read a light's placement from pivot/position instead. 3D only.",
+			"description": "Return a node's real world-space AABB (center/size/min/max as Vector3 strings) plus its pivot, from its VisualInstance3D geometry and any GridMap's used cells (each cell's item mesh AABB through the map's transform; a GridMap target also reports gridmap_cells). A node with no visual geometry (Marker3D, a bare Node3D anchor) reads as a zero-size box at its origin, flagged point_only. A GridMap with nothing to measure (no mesh_library, no used cells, or items without meshes) is refused with -32001 naming the reason, never read as a point. A Light3D is a VisualInstance3D, so it reports its influence volume rather than a point, and spatial.relate against it will say it overlaps whatever it lights: read a light's placement from pivot/position instead. 3D only.",
 			"params": [
 				doc_param("node_path", "NodePath", true, "Target node (a Node3D; geometry optional)."),
 			],

@@ -342,7 +342,20 @@ func _set_property(params: Dictionary) -> Dictionary:
 		to_set = {r[0]: params["value"]}
 
 	# Validate every property up front so a bad name fails the whole batch (no partial writes).
+	# A name with ':' is the engine's sub-property path (Object.set_indexed) into a
+	# resource the node holds: "shape:size", "environment:sky:sky_material".
+	var subs := {}
 	for property: String in to_set:
+		if property.contains(":"):
+			var sub := _resolve_subproperty(node, property)
+			if sub["error"] != null:
+				return sub["error"]
+			if String(sub["scope"]) == "other_scene":
+				return error_conflict("'%s' reaches %s, a resource built into %s. The edited scene only references it, so scene.save would not write the change, and that scene would see it in memory. Give this node its own copy with node.add_resource, or open %s and edit it there." % [
+					property, (sub["holder"] as Resource).get_class(), sub["resource_file"], sub["resource_file"]],
+					{"property": property, "resource_file": sub["resource_file"]})
+			subs[property] = sub
+			continue
 		if not property in node:
 			var available: Array = []
 			for prop in node.get_property_list():
@@ -355,20 +368,44 @@ func _set_property(params: Dictionary) -> Dictionary:
 	# failure must not leave a dangling uncommitted action on the UndoRedo manager.
 	var resolved := {}
 	var old_values := {}
+	var raw_old := {}
 	for property: String in to_set:
-		var old_value: Variant = node.get(property)
-		var parsed := _resolve_prop_value(node, root, property, to_set[property], old_value)
+		var parsed: Array
+		if subs.has(property):
+			var sub: Dictionary = subs[property]
+			raw_old[property] = (sub["holder"] as Object).get(String(sub["leaf"]))
+			parsed = _parse_for(sub["holder"], String(sub["leaf"]), property, to_set[property], raw_old[property])
+		else:
+			raw_old[property] = node.get(property)
+			parsed = _resolve_prop_value(node, root, property, to_set[property], raw_old[property])
 		if parsed[1] != null:
 			return parsed[1]
-		old_values[property] = PropertyParser.serialize_value(old_value)
+		old_values[property] = PropertyParser.serialize_value(raw_old[property])
 		resolved[property] = parsed[0]
-	set_properties_with_undo(node, resolved, "MCP: Set %s on %s" % [label, node.name])
+	if subs.is_empty():
+		set_properties_with_undo(node, resolved, "MCP: Set %s on %s" % [label, node.name])
+	else:
+		# UndoRedo's property operation is a plain Object.set, which has no
+		# sub-property form, so a path goes through set_indexed on the node. The
+		# whole batch stays one action in the node's scene history.
+		var undo_redo := get_undo_redo()
+		undo_redo.create_action("MCP: Set %s on %s" % [label, node.name])
+		for property: String in resolved:
+			if subs.has(property):
+				undo_redo.add_do_method(node, "set_indexed", NodePath(property), resolved[property])
+				undo_redo.add_undo_method(node, "set_indexed", NodePath(property), raw_old[property])
+			else:
+				undo_redo.add_do_property(node, property, resolved[property])
+				undo_redo.add_undo_property(node, property, raw_old[property])
+		undo_redo.commit_action()
 
 	var new_values := {}
 	for property: String in to_set:
-		new_values[property] = PropertyParser.serialize_value(node.get(property))
+		new_values[property] = PropertyParser.serialize_value(node.get_indexed(NodePath(property)) if subs.has(property) else node.get(property))
 
 	var out := {"node": str(root.get_path_to(node)), "properties": new_values}
+	if not subs.is_empty():
+		out["sub_resources"] = _describe_sub_writes(subs, node, root)
 	if to_set.size() == 1: # preserve the original single-set response shape for back-compat
 		var only: String = str(to_set.keys()[0])
 		out["property"] = only
@@ -403,6 +440,133 @@ func _resolve_prop_value(node: Node, root: Node, property: String, raw: Variant,
 	return [res["value"], null]
 
 
+## Coerce `raw` against the declared type of `prop` on `obj` (a resource reached
+## through a sub-property path). `label` is the path the caller wrote.
+func _parse_for(obj: Object, prop: String, label: String, raw: Variant, old_value: Variant) -> Array:
+	var decl := PropertyParser.declared_type(obj, prop)
+	var target_type: int = int(decl["type"]) if decl["found"] else typeof(old_value)
+	var res := PropertyParser.parse_checked(raw, target_type, String(decl["class_name"]))
+	if not bool(res["ok"]):
+		return [null, error_invalid_params("Cannot set '%s': %s" % [label, String(res["reason"])])]
+	return [res["value"], null]
+
+
+## Resolve an engine sub-property path ("shape:size", "environment:sky:sky_material")
+## to the Resource that holds its last segment. Every segment before the last
+## must name a property holding a Resource; the last must be a property that
+## resource declares. A Variant component (position:x) is refused: set the whole
+## value. Returns {holder, leaf, scope, resource_file, error}; scope is
+## _resource_scope's verdict on the holder, the object a write would change.
+func _resolve_subproperty(node: Node, path: String) -> Dictionary:
+	var out := {"holder": null, "leaf": "", "scope": "", "resource_file": "", "error": null}
+	var parts := path.split(":")
+	for part in parts:
+		if part.is_empty():
+			out["error"] = error_invalid_params("Malformed sub-property path '%s': expected property:subproperty[:...], as in shape:size" % path)
+			return out
+	var holder: Object = node
+	for i in range(parts.size() - 1):
+		var at := ":".join(parts.slice(0, i + 1))
+		if not PropertyParser.declared_type(holder, parts[i])["found"]:
+			out["error"] = error_not_found("Property '%s' on %s" % [at, holder.get_class()], "Available: %s" % str(_editor_property_names(holder).slice(0, 20)))
+			return out
+		var value: Variant = holder.get(parts[i])
+		if value == null:
+			out["error"] = error_invalid_params("'%s' is empty, so '%s' has nothing to reach into. Assign a resource first (node.add_resource, or node.set --property %s --value res://...)." % [at, path, at])
+			return out
+		if not value is Resource:
+			var kind: String = (value as Object).get_class() if value is Object else type_string(typeof(value))
+			out["error"] = error_invalid_params("'%s' is a %s, not a Resource. A sub-property path reaches into resources only; set the whole value (--property %s)." % [at, kind, at])
+			return out
+		holder = value
+	var leaf := parts[parts.size() - 1]
+	if not PropertyParser.declared_type(holder, leaf)["found"]:
+		out["error"] = error_not_found("Property '%s' on %s (at '%s')" % [leaf, holder.get_class(), ":".join(parts.slice(0, parts.size() - 1))],
+			"Available: %s" % str(_editor_property_names(holder).slice(0, 20)))
+		return out
+	var where := _resource_scope(holder as Resource, get_edited_root())
+	out["holder"] = holder
+	out["leaf"] = leaf
+	out["scope"] = where[0]
+	out["resource_file"] = where[1]
+	return out
+
+
+func _editor_property_names(obj: Object) -> Array:
+	var names: Array = []
+	for prop in obj.get_property_list():
+		if prop["usage"] & PROPERTY_USAGE_EDITOR:
+			names.append(prop["name"])
+	return names
+
+
+## Where a resource lives, as [scope, file]: "scene" when it is embedded in the
+## edited scene (or new and not saved yet), so scene.save writes it with the
+## scene; "file" when it is a resource file or embedded in one, which every
+## editor scene save writes back since a set marks it edited, and which every
+## user of that file shares; "other_scene" when it is built into a different
+## scene, which the editor never writes from here, so the change would be lost.
+func _resource_scope(res: Resource, root: Node) -> Array:
+	var path := res.resource_path
+	if path.is_empty():
+		return ["scene", ""]
+	var base := path.get_slice("::", 0)
+	if root != null and base == root.scene_file_path:
+		return ["scene", base]
+	if path.contains("::") and base.get_extension().to_lower() in ["tscn", "scn"]:
+		return ["other_scene", base]
+	return ["file", base]
+
+
+## What each sub-property write changed, for the result: the resource's class,
+## where it lives, and every other node of the edited scene that holds the same
+## resource object and so changed with it.
+func _describe_sub_writes(subs: Dictionary, node: Node, root: Node) -> Dictionary:
+	var out := {}
+	for property: String in subs:
+		var sub: Dictionary = subs[property]
+		var res: Resource = sub["holder"]
+		var info := {"type": res.get_class(), "scope": sub["scope"]}
+		if not String(sub["resource_file"]).is_empty():
+			info["resource_file"] = sub["resource_file"]
+		var users := _resource_users(root, res, node)
+		info["shared_with"] = users
+		if String(sub["scope"]) == "file":
+			info["note"] = "Changed the shared resource in %s: every scene using it sees the change, and the next scene.save writes that file." % sub["resource_file"]
+		elif not users.is_empty():
+			info["note"] = "This resource is shared with %d other node(s) in this scene (shared_with), which changed too. Give one node its own copy with node.add_resource." % users.size()
+		out[property] = info
+	return out
+
+
+## Paths of the nodes in the edited scene, `skip` aside, whose stored resource
+## properties reach `target`, directly or nested in another resource.
+func _resource_users(root: Node, target: Resource, skip: Node) -> Array:
+	var users: Array = []
+	for n: Node in walk_tree(root):
+		if n != skip and _reaches_resource(n, target, {}):
+			users.append(str(root.get_path_to(n)))
+	return users
+
+
+func _reaches_resource(obj: Object, target: Resource, seen: Dictionary) -> bool:
+	for prop in obj.get_property_list():
+		if int(prop["type"]) != TYPE_OBJECT or not (int(prop["usage"]) & PROPERTY_USAGE_STORAGE):
+			continue
+		var value: Variant = obj.get(prop["name"])
+		if not value is Resource:
+			continue
+		if value == target:
+			return true
+		var id: int = (value as Resource).get_instance_id()
+		if seen.has(id):
+			continue
+		seen[id] = true
+		if _reaches_resource(value, target, seen):
+			return true
+	return false
+
+
 func _get_properties(params: Dictionary) -> Dictionary:
 	var ctx := _resolve_node(params)
 	if ctx[1] != null:
@@ -428,6 +592,13 @@ func _get_properties(params: Dictionary) -> Dictionary:
 			if key == "script":
 				var scr: Script = node.get_script()
 				picked["script"] = scr.resource_path if scr != null else null
+			elif key.contains(":"):
+				# Sub-property path into a resource the node holds, as node.set takes it.
+				var sub := _resolve_subproperty(node, key)
+				if sub["error"] != null:
+					missing.append(key)
+				else:
+					picked[key] = PropertyParser.serialize_value((sub["holder"] as Object).get(String(sub["leaf"])))
 			elif key in node:
 				# `in` is true for method names too, and get() on one returns a
 				# bound Callable that serializes as "Class::method" and reads
@@ -524,6 +695,33 @@ const _ANCHOR_PRESETS := {
 	"hcenter_wide": Control.PRESET_HCENTER_WIDE, "full_rect": Control.PRESET_FULL_RECT,
 }
 
+## Control.LayoutMode is not exposed to scripts; the inspector's layout_mode
+## enum is Position, Anchors, Container, Uncontrolled.
+const _LAYOUT_MODE_ANCHORS := 1
+
+## [grow_horizontal, grow_vertical] per preset, as Control.set_grow_direction_preset
+## sets them (control.cpp; that method is not bound for scripts): a side anchored
+## at the start grows toward the end, one anchored at the end grows toward the
+## start, and a centred or stretched axis grows both ways.
+const _GROW_BY_PRESET := {
+	Control.PRESET_TOP_LEFT: [Control.GROW_DIRECTION_END, Control.GROW_DIRECTION_END],
+	Control.PRESET_TOP_RIGHT: [Control.GROW_DIRECTION_BEGIN, Control.GROW_DIRECTION_END],
+	Control.PRESET_BOTTOM_LEFT: [Control.GROW_DIRECTION_END, Control.GROW_DIRECTION_BEGIN],
+	Control.PRESET_BOTTOM_RIGHT: [Control.GROW_DIRECTION_BEGIN, Control.GROW_DIRECTION_BEGIN],
+	Control.PRESET_CENTER_LEFT: [Control.GROW_DIRECTION_END, Control.GROW_DIRECTION_BOTH],
+	Control.PRESET_CENTER_TOP: [Control.GROW_DIRECTION_BOTH, Control.GROW_DIRECTION_END],
+	Control.PRESET_CENTER_RIGHT: [Control.GROW_DIRECTION_BEGIN, Control.GROW_DIRECTION_BOTH],
+	Control.PRESET_CENTER_BOTTOM: [Control.GROW_DIRECTION_BOTH, Control.GROW_DIRECTION_BEGIN],
+	Control.PRESET_CENTER: [Control.GROW_DIRECTION_BOTH, Control.GROW_DIRECTION_BOTH],
+	Control.PRESET_LEFT_WIDE: [Control.GROW_DIRECTION_END, Control.GROW_DIRECTION_BOTH],
+	Control.PRESET_TOP_WIDE: [Control.GROW_DIRECTION_BOTH, Control.GROW_DIRECTION_END],
+	Control.PRESET_RIGHT_WIDE: [Control.GROW_DIRECTION_BEGIN, Control.GROW_DIRECTION_BOTH],
+	Control.PRESET_BOTTOM_WIDE: [Control.GROW_DIRECTION_BOTH, Control.GROW_DIRECTION_BEGIN],
+	Control.PRESET_VCENTER_WIDE: [Control.GROW_DIRECTION_BOTH, Control.GROW_DIRECTION_BOTH],
+	Control.PRESET_HCENTER_WIDE: [Control.GROW_DIRECTION_BOTH, Control.GROW_DIRECTION_BOTH],
+	Control.PRESET_FULL_RECT: [Control.GROW_DIRECTION_BOTH, Control.GROW_DIRECTION_BOTH],
+}
+
 func _set_anchor(params: Dictionary) -> Dictionary:
 	var ctx := _resolve_node(params)
 	if ctx[1] != null:
@@ -542,25 +740,63 @@ func _set_anchor(params: Dictionary) -> Dictionary:
 		return error_invalid_params("Unknown preset '%s'. Available: %s" % [preset_name, _ANCHOR_PRESETS.keys()])
 	var control: Control = node
 	var keep := optional_bool(params, "keep_offsets", false)
+	var preset: int = _ANCHOR_PRESETS[preset_name]
 
+	# A Container lays its children out itself, and the packer does not store
+	# anchors or offsets on a container child, so the write would read back in
+	# memory and be gone from the saved scene.
+	var parent_control := control.get_parent_control()
+	if parent_control is Container:
+		return error_invalid_params("'%s' is a child of %s '%s', which positions it; anchor presets do not apply (and are not saved) there. Use ui.set_sizing for its size flags, or move it out of the container." % [
+			control.name, parent_control.get_class(), parent_control.name])
+
+	# What the editor's own anchor menu does (ControlEditorToolbar's
+	# _anchors_preset_selected): layout_mode = Anchors, then the preset's anchors,
+	# offsets and grow direction. layout_mode must be set first and explicitly:
+	# while a node's stored mode is Position, Control reports anchors_preset as
+	# top_left and layout_mode as Position whatever its anchors say, so writing
+	# the anchors alone saved `layout_mode = 0` and no `anchors_preset`. A Control
+	# with no Control parent (the scene root, or one under a Node2D/CanvasLayer)
+	# is Uncontrolled, a read-only mode that already stores the preset.
+	var set_mode := parent_control != null
 	var props := ["anchor_left", "anchor_top", "anchor_right", "anchor_bottom",
-		"offset_left", "offset_top", "offset_right", "offset_bottom"]
+		"offset_left", "offset_top", "offset_right", "offset_bottom",
+		"grow_horizontal", "grow_vertical"]
 	var old_values := {}
 	for p: String in props:
 		old_values[p] = control.get(p)
+	var old_mode: int = control.get("layout_mode")
+	var old_preset: int = control.get("anchors_preset")
 
 	var target := control.duplicate() as Control
-	target.set_anchors_and_offsets_preset(_ANCHOR_PRESETS[preset_name],
+	target.set_anchors_and_offsets_preset(preset,
 		Control.PRESET_MODE_KEEP_SIZE if keep else Control.PRESET_MODE_MINSIZE)
+	target.grow_horizontal = _GROW_BY_PRESET[preset][0]
+	target.grow_vertical = _GROW_BY_PRESET[preset][1]
 
+	# Writing anchors_preset clears a "Custom" anchors choice, which would
+	# otherwise keep it reading -1; the explicit values after it then apply the
+	# offsets keep_offsets asked for. UndoRedo runs undo operations in the order
+	# they were added, so layout_mode is restored first (setting Position resets
+	# the anchors to top_left), then the old preset, then the exact old values.
 	var undo_redo := get_undo_redo()
 	undo_redo.create_action("MCP: Set anchor preset on %s" % node.name)
+	if set_mode:
+		undo_redo.add_do_property(control, "layout_mode", _LAYOUT_MODE_ANCHORS)
+		undo_redo.add_undo_property(control, "layout_mode", old_mode)
+	undo_redo.add_do_property(control, "anchors_preset", preset)
+	undo_redo.add_undo_property(control, "anchors_preset", old_preset)
 	for p: String in props:
 		undo_redo.add_do_property(control, p, target.get(p))
 		undo_redo.add_undo_property(control, p, old_values[p])
 	target.free()
 	undo_redo.commit_action()
-	return success({"node_path": str(get_edited_root().get_path_to(control)), "preset": preset_name})
+	return success({
+		"node_path": str(get_edited_root().get_path_to(control)),
+		"preset": preset_name,
+		"layout_mode": int(control.get("layout_mode")),
+		"anchors_preset": int(control.get("anchors_preset")),
+	})
 
 
 ## Connect a signal so it SURVIVES THE SAVE. PackedScene serializes only
@@ -892,20 +1128,20 @@ func get_command_docs() -> Dictionary:
 			],
 		},
 		"node.set": {
-			"description": "Set node properties. Two forms: singular --property + --value, OR a batch --properties object; the batch validates all names up front and writes atomically in one undo action.",
+			"description": "Set node properties. Two forms: singular --property + --value, OR a batch --properties object; the batch validates all names up front and writes atomically in one undo action. A name may be the engine's sub-property path into a resource the node holds (shape:size, environment:ambient_light_energy, environment:sky:sky_material), coerced against that resource property's declared type; it changes the resource object itself, so the result's sub_resources names every other node of the scene sharing it, and a resource file (.tres) is changed for every scene that uses it and written by the next scene.save. A resource built into another scene is refused (-32009), since the change could not be saved. Only resources are reached into: a Variant component such as position:x is refused, so set the whole value.",
 			"params": [
 				doc_param("node_path", "NodePath", true, "Target node."),
-				doc_param("property", "String", false, "Property name (singular form; pair with --value). Omit when using --properties."),
+				doc_param("property", "String", false, "Property name (singular form; pair with --value), or a sub-property path such as shape:size. Omit when using --properties."),
 				doc_param("value", "JSON", false, "Value for --property (scalar, Godot literal string, or JSON), coerced toward the property's type; an @export node-path property resolves a path to the node. Required with --property."),
 				doc_param("properties", "Dictionary", false, "Batch form: {property: value}, written atomically. Use instead of --property/--value."),
 			],
 		},
 		"node.get": {
-			"description": "Read a node's properties. With --properties (a name list) fetch exactly those (any property, plus 'script' as its path); otherwise the editor-visible set, optionally narrowed by --category prefix.",
+			"description": "Read a node's properties. With --properties (a name list) fetch exactly those (any property, plus 'script' as its path, plus sub-property paths into a held resource such as shape:size); otherwise the editor-visible set, optionally narrowed by --category prefix.",
 			"params": [
 				doc_param("node_path", "NodePath", true, "Target node."),
-				doc_param("properties", "Array", false, "Explicit list of property names to fetch; names that don't resolve come back under 'missing'."),
-				doc_param("property", "String", false, "One property name, the spelling node.set uses; shorthand for a single-entry --properties."),
+				doc_param("properties", "Array", false, "Explicit list of property names or sub-property paths (shape:size) to fetch; names that don't resolve, including a path through an empty resource property, come back under 'missing'."),
+				doc_param("property", "String", false, "One property name or sub-property path, the spelling node.set uses; shorthand for a single-entry --properties."),
 				doc_param("category", "String", false, "Prefix filter over the default property set (e.g. 'transform')."),
 			],
 		},
@@ -919,7 +1155,7 @@ func get_command_docs() -> Dictionary:
 			],
 		},
 		"node.set_anchor": {
-			"description": "Apply a Control anchor+offset preset (top_left, center, full_rect, ...) to a Control node. Undoable.",
+			"description": "Apply a Control anchor preset (top_left, center, full_rect, ...) the way the editor's anchor menu does: anchors, offsets and grow direction, with layout_mode switched to Anchors so the saved scene carries anchors_preset. The result reads layout_mode and anchors_preset back. Refused for a child of a Container, which positions its children itself. Undoable.",
 			"params": [
 				doc_param("node_path", "NodePath", true, "Target Control node."),
 				doc_param("preset", "String", true, "One of: top_left, top_right, bottom_left, bottom_right, center_left, center_top, center_right, center_bottom, center, left_wide, top_wide, right_wide, bottom_wide, vcenter_wide, hcenter_wide, full_rect."),

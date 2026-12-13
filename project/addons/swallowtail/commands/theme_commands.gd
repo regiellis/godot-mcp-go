@@ -68,7 +68,7 @@ func _create(params: Dictionary) -> Dictionary:
 		return scene_guard
 
 	var made_dir := ensure_parent_dir(path)
-	var err := ResourceSaver.save(theme, path)
+	var err := save_resource(theme, path)
 	if err != OK:
 		return error_internal("Failed to save theme: %s" % error_string(err))
 

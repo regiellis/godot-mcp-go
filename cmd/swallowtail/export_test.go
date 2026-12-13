@@ -177,7 +177,7 @@ func TestExportMode(t *testing.T) {
 // The one case Godot's exit code gets wrong: a clean exit that wrote nothing,
 // which is what a missing export template produces. That must not report success.
 func TestExportOutcome(t *testing.T) {
-	base := exportResult{OutputPath: "/games/p/builds/game.exe", Log: "/games/p/.godot/godot-mcp-export.log"}
+	base := exportResult{OutputPath: "/games/p/builds/game.exe", Log: "/games/p/.godot/swallowtail-export.log"}
 
 	ok := base
 	ok.Exists = true

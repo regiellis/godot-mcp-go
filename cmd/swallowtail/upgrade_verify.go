@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/bynine/godot-mcp-go/internal/client"
 	"github.com/bynine/godot-mcp-go/internal/ui"
 )
 
@@ -57,6 +56,13 @@ type verifyReport struct {
 	RevertCommit     string                    `json:"revert_commit,omitempty"`
 	WarningsRestored []string                  `json:"warnings_restored,omitempty"`
 	RevertNote       string                    `json:"revert_note,omitempty"`
+	// DriveFailure is the drive's own failure line, when its game never bound.
+	DriveFailure string `json:"drive_failure,omitempty"`
+	// Launch is how the editor came up for the comparison and the harvest, or
+	// failed to; Failure is set only when it never bound, and then the report
+	// holds the number diff and nothing after it.
+	Launch  *launchResult `json:"launch,omitempty"`
+	Failure string        `json:"failure,omitempty"`
 }
 
 // runUpgradeVerify replays the baseline under the new binary, diffs it,
@@ -81,6 +87,10 @@ of the same build, never against a number picked in advance. Nothing in a real
 game replays bit-identically, and a fixed threshold points the wrong way as
 often as the right one.
 
+The game and the editor both come up under launch's policy: a project.godot
+that fails to load stops what verify started and lands in verify.json with the
+log's errors; a timeout leaves a slow import running.
+
 Its last step reverts the commit preflight made, so the project leaves the port
 with the warning settings it arrived with.
 
@@ -103,8 +113,8 @@ Writes `+"`"+upgradeReportDir+"/verify.json`"+` and prints the delta table.`)
 		fmt.Fprintf(os.Stderr, "%s %v\n", ui.Err.Fail("error:"), err)
 		return 2
 	}
-	var open openReport
-	if err := readUpgradeReport(root, "open.json", &open); err != nil {
+	open, err := readOpenReport(root)
+	if err != nil {
 		fmt.Fprintf(os.Stderr, "%s %v\n", ui.Err.Fail("error:"), err)
 		return 2
 	}
@@ -138,25 +148,26 @@ Writes `+"`"+upgradeReportDir+"/verify.json`"+` and prints the delta table.`)
 		RuntimeErrors:   len(after.Errors),
 		OpenCounts:      open.Counts,
 		Numbers:         diffNumbers(base.Numbers, after.Numbers),
+		DriveFailure:    after.Failure,
 	}
 
-	// The editor is needed for the image comparison and the harvest.
+	// The editor is needed for the image comparison and the harvest. It comes up
+	// under launch's own policy, so a project.godot it cannot load ends the wait
+	// at once, stops the editor, and lands in verify.json with the log's errors.
 	bin, berr := resolveGodotBinary(*newGodot)
 	if berr != nil {
 		fmt.Fprintf(os.Stderr, "%s %v\n", ui.Err.Fail("error:"), berr)
 		return 2
 	}
-	st := client.Diagnose(root, 0)
-	if action, reason := decideLaunch(st); action == actionSpawn {
-		fmt.Fprintln(os.Stderr, ui.Err.Dim(reason))
-		if _, serr := spawnGodot(bin, root, godotLogPath(root, "launch"), editorArgs(root, true)); serr != nil {
-			fmt.Fprintf(os.Stderr, "%s could not launch %s: %v\n", ui.Err.Fail("error:"), bin, serr)
-			return 2
-		}
+	launched, why, lerr := bringUpEditor(root, bin, godotLogPath(root, "launch"), *timeout)
+	if lerr != nil {
+		fmt.Fprintf(os.Stderr, "%s %v\n", ui.Err.Fail("error:"), lerr)
+		return 2
 	}
-	if final := waitForEditor(root, *timeout); final.Verdict != client.VerdictRunning {
-		fmt.Fprintf(os.Stderr, "%s the editor did not come up (verdict %s)\n", ui.Err.Fail("error:"), final.Verdict)
-		return 1
+	report.Launch = &launched
+	if launched.Outcome != endRunning {
+		report.Failure = why
+		return writeFailedGate(root, "verify.json", report, why)
 	}
 	sess, serr := newAddonSession(root)
 	if serr != nil {

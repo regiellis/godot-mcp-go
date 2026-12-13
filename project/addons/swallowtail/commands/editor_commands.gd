@@ -4,6 +4,8 @@ extends "res://addons/swallowtail/commands/base_command.gd"
 ## Editor introspection and control: errors, output log, screenshots, running
 ## ad-hoc @tool scripts, filesystem reload, signals, and the 3D editor camera.
 
+const ExecSnippet := preload("res://addons/swallowtail/utils/exec_snippet.gd")
+
 ## Benign engine-internal lines (not from the user's project). editor.errors
 ## filters these by default so they don't masquerade as real errors; pass
 ## include_noise=true to keep them. The headless dummy renderer has no texture
@@ -80,6 +82,7 @@ func get_commands() -> Dictionary:
 		"editor.get_camera": _get_camera,
 		"editor.set_camera": _set_camera,
 		"editor.selection": _selection,
+		"editor.select": _select,
 		"editor.activity": _activity,
 	}
 
@@ -98,6 +101,49 @@ func _selection(_params: Dictionary) -> Dictionary:
 		if n == root or root.is_ancestor_of(n):
 			paths.append(str(root.get_path_to(n)))
 	return success({"count": paths.size(), "selected": paths})
+
+
+## Replace the editor's selection with the nodes at `node_paths` (relative to
+## the edited scene root, as scene.tree and editor.selection report them), the
+## reverse of editor.selection. Goes through EditorSelection, so the Scene dock,
+## the Inspector and editor.activity all see it as an ordinary selection change.
+## An empty list clears the selection. Paths that do not resolve come back under
+## `missing`; when none resolves the selection is left alone and the call fails,
+## so a typo never wipes what the user had selected.
+func _select(params: Dictionary) -> Dictionary:
+	var r := require_array(params, "node_paths")
+	if r[1] != null:
+		return r[1]
+	var root := get_edited_root()
+	if root == null:
+		return error_no_scene()
+	var nodes: Array[Node] = []
+	var selected: Array = []
+	var missing: Array = []
+	for p: Variant in r[0]:
+		if not p is String:
+			return error_invalid_params("node_paths entries must be node path strings, got %s" % type_string(typeof(p)))
+		var path := p as String
+		# "selected" is base_command's alias for the current selection; here it
+		# would select what is already selected, so it is just a missing name.
+		var n: Node = null if path == "selected" else find_node_by_path(path)
+		if n == null or not (n == root or root.is_ancestor_of(n)):
+			missing.append(path)
+			continue
+		if nodes.has(n):
+			continue
+		nodes.append(n)
+		selected.append("." if n == root else str(root.get_path_to(n)))
+	if nodes.is_empty() and not missing.is_empty():
+		return error(-32001, "No node in node_paths was found in the edited scene", {
+			"missing": missing,
+			"suggestion": "Use scene.tree for paths relative to the scene root ('.' is the root).",
+		})
+	var sel := EditorInterface.get_selection()
+	sel.clear()
+	for n: Node in nodes:
+		sel.add_node(n)
+	return success({"selected": selected, "count": selected.size(), "missing": missing})
 
 
 ## Poll the editor activity buffer (services/activity_log.gd): what happened in
@@ -359,7 +405,7 @@ func _run_script(params: Dictionary) -> Dictionary:
 		return guard
 	audit_exec("editor.run_script", code)
 
-	var wrapped := _RUN_WRAPPER % _indent(code)
+	var wrapped := ExecSnippet.TOOL_WRAPPER % _indent(code)
 	var script := GDScript.new()
 	script.source_code = wrapped
 	var script_path := ExecErrors.script_file(script)
@@ -376,29 +422,24 @@ func _run_script(params: Dictionary) -> Dictionary:
 				break
 		return error(-32602, "Script compilation failed" + reason, {"wrapped_code": wrapped, "errors": failed["errors"]})
 
-	var node := Node.new()
-	node.set_script(script)
-	add_child(node)
-	if node.has_method("run"):
-		node.run()
-	var out: Variant = node.get("output")
-	node.queue_free()
-	var output: Array = out if out is Array else []
+	# Awaited: a snippet that reaches an `await` is waited on for up to
+	# RUN_AWAIT_SEC. The router awaits this handler, so other requests keep
+	# being served meanwhile, as they are during any awaiting command.
+	var outcome: Dictionary = await ExecSnippet.run(self, script, RUN_AWAIT_SEC)
 	var ran := ExecErrors.classify(stop_error_capture(logger), script_path, _RUN_PREAMBLE_LINES)
-	if ran["aborted"]:
-		return error(-32603, ExecErrors.abort_text(ran), {"output": output, "errors": ran["errors"]})
-	var result := {"output": output}
-	if logger == null:
-		result["error_capture"] = "unavailable"
-	elif not ran["errors"].is_empty():
-		result["errors"] = ran["errors"]
-	return success(result)
+	return ExecSnippet.reply(outcome, ran, logger != null, RUN_AWAIT_SEC)
 
 
-## The run_script wrapper. Its preamble is _RUN_PREAMBLE_LINES long, so an error
-## line in the throwaway maps back to the caller's code as line - preamble.
-const _RUN_WRAPPER := "@tool\nextends Node\n\nvar output: Array = []\n\nfunc emit(value: Variant) -> void:\n\toutput.append(str(value))\n\nfunc run() -> void:\n%s\n"
-const _RUN_PREAMBLE_LINES := 9
+## The run_script wrapper (ExecSnippet.TOOL_WRAPPER) is this many lines long
+## before the body, so an error line in the throwaway maps back to the caller's
+## code as line - preamble.
+const _RUN_PREAMBLE_LINES := ExecSnippet.TOOL_PREAMBLE_LINES
+## How long run_script waits for a snippet suspended at an `await` to finish
+## before answering "suspended at await" with what it emitted. Kept well under
+## the CLI's default 30 s request timeout (which this method does not extend;
+## main.go methodTimeout), so the caller gets that answer rather than a client
+## timeout. The editor keeps serving other requests while it waits.
+const RUN_AWAIT_SEC := 20.0
 
 
 func _guard_unsafe_io(code: String, allow: bool) -> Dictionary:
@@ -614,7 +655,10 @@ func _editor_camera_3d() -> Camera3D:
 ## Which main-screen editor is on screen ("2D", "3D", "Script", "Game",
 ## "AssetLib"). EditorInterface can SET the main screen but exposes no getter, so
 ## this reads the visible child of the main-screen container; the two floatable
-## screens sit inside a WindowWrapper and are named by what they wrap.
+## screens sit inside a WindowWrapper and are named by what they wrap. From 4.8
+## the screens are EditorDocks under an EditorMainScreen node, and
+## get_editor_main_screen() answers with an empty legacy container for old
+## plugins, so that node is read first when it holds the screens.
 const _MAIN_SCREEN_CLASSES := {
 	"CanvasItemEditor": "2D",
 	"Node3DEditor": "3D",
@@ -625,7 +669,11 @@ const _MAIN_SCREEN_CLASSES := {
 
 
 func _main_screen() -> String:
-	var container := EditorInterface.get_editor_main_screen()
+	var container: Node = EditorInterface.get_editor_main_screen()
+	if container == null or container.get_class() == "LegacyMainScreenContainer":
+		var base := EditorInterface.get_base_control()
+		var docked := base.find_children("*", "EditorMainScreen", true, false) if base else []
+		container = docked[0] if not docked.is_empty() else null
 	if container == null:
 		return ""
 	for child: Node in container.get_children():
@@ -641,10 +689,11 @@ func _screen_name(node: Node) -> String:
 	var cls := node.get_class()
 	if _MAIN_SCREEN_CLASSES.has(cls):
 		return _MAIN_SCREEN_CLASSES[cls]
-	if cls == "WindowWrapper":
+	if cls == "WindowWrapper" or cls == "EditorDock":
 		for inner: Node in node.get_children():
-			if _MAIN_SCREEN_CLASSES.has(inner.get_class()):
-				return _MAIN_SCREEN_CLASSES[inner.get_class()]
+			var named := _screen_name(inner)
+			if not named.is_empty():
+				return named
 	return ""
 
 
@@ -729,7 +778,7 @@ func get_command_docs() -> Dictionary:
 			],
 		},
 		"editor.run_script": {
-			"description": "Run ad-hoc @tool GDScript in the editor; use emit(value) to return output. Provide inline --code or a --path to a script file. The body is re-indented with tabs before wrapping, so a space-indented snippet compiles. Direct file/resource write APIs are refused unless --allow-unsafe-editor-io. Audited.",
+			"description": "Run ad-hoc @tool GDScript in the editor. Call emit(value) to return data: each call appends one string to `output`, in order. A `return <value>` ends the snippet and its value comes back as the string `returned`, separate from `output`. `await` works: the call waits up to 20 s for the snippet to finish, then answers an error carrying what it emitted so far. Provide inline --code or a --path to a script file. The body is re-indented with tabs before wrapping, so a space-indented snippet compiles. Direct file/resource write APIs are refused unless --allow-unsafe-editor-io. Audited.",
 			"params": [
 				doc_param("code", "String", false, "Inline script body (statements are wrapped in a run() function; indentation is normalized to tabs, so spaces are fine). Provide code OR path."),
 				doc_param("path", "String", false, "res://, user://, or absolute path to a script file to run. Provide code OR path."),
@@ -774,6 +823,12 @@ func get_command_docs() -> Dictionary:
 		},
 		"editor.selection": {
 			"description": "Return the editor's currently selected nodes as paths relative to the scene root (pairs with --node-path selected).",
+		},
+		"editor.select": {
+			"description": "Replace the editor's selection with the given nodes, the reverse of editor.selection. Goes through the editor's own selection, so the Scene dock and Inspector follow it and editor.activity records a selection event. An empty list clears the selection. Paths that do not resolve are reported under missing and the rest are still selected; when none resolves the call fails (-32001) and the selection is left as it was. -32000 with no scene open, -32602 for a non-array or a non-string entry.",
+			"params": [
+				doc_param("node_paths", "Array", true, "Node paths relative to the edited scene root ('.' is the root, 'UI/Score' a descendant), as scene.tree and editor.selection report them."),
+			],
 		},
 		"editor.activity": {
 			"description": "Poll editor activity since a cursor: selection changes, scene switches, saves, and undo/redo history bumps. Pull-based; pass the returned next_seq as --since-seq on the following poll. 'edit' events include actions MCP commands commit.",

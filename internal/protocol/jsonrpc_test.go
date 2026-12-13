@@ -33,3 +33,22 @@ func TestResponseError(t *testing.T) {
 		t.Fatalf("expected nil result, got %s", resp.Result)
 	}
 }
+
+func TestEscapeControlRepairsGodotStrings(t *testing.T) {
+	// Godot writes char(1) and char(31) raw but escapes \t; keep real whitespace.
+	raw := []byte("{\"k\":\"a\x01b\x1fc" + `\t` + "d\"}\n")
+	var v map[string]string
+	if err := json.Unmarshal(raw, &v); err == nil {
+		t.Fatal("the raw frame should not decode: the test lost its point")
+	}
+	if err := json.Unmarshal(EscapeControl(raw), &v); err != nil {
+		t.Fatalf("escaped frame: %v", err)
+	}
+	if v["k"] != "a\x01b\x1fc\td" {
+		t.Fatalf("value %q", v["k"])
+	}
+	clean := []byte(`{"k":"plain"}`)
+	if got := EscapeControl(clean); &got[0] != &clean[0] {
+		t.Fatal("a clean frame must come back without a copy")
+	}
+}

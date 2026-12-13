@@ -1,6 +1,8 @@
 extends Node
 
 const Identity = preload("res://addons/swallowtail/identity.gd")
+const KeyNames := preload("res://addons/swallowtail/utils/key_names.gd")
+const JsonWire := preload("res://addons/swallowtail/utils/json_wire.gd")
 
 ## Slim WebSocket JSON-RPC server hosted INSIDE the running game (NOT @tool). It
 ## is the direct channel: the swallowtail CLI dials it with --game and drives
@@ -37,6 +39,7 @@ const RUNTIME_MAP := {
 	"runtime.tree": "get_scene_tree",
 	"runtime.get": "get_node_properties",
 	"runtime.set": "set_node_property",
+	"runtime.call": "call_node_method",
 	"runtime.eval": "execute_script",
 	"runtime.screenshot": "screenshot",
 	"runtime.capture_frames": "capture_frames",
@@ -66,6 +69,54 @@ const RUNTIME_MAP := {
 const INPUT_METHODS := [
 	"input.key", "input.tap", "input.click", "input.move", "input.action", "input.sequence",
 ]
+
+## The params each served method declares: the same names its get_command_docs()
+## entry lists in the editor addon (runtime_commands.gd, input_commands.gd,
+## playtest_commands.gd), which this game-side file cannot load. The editor's
+## router refuses a param outside its docs before the handler runs; this table is
+## how the direct channel does the same, since a --game call never passes through
+## the router and an unknown flag otherwise went nowhere inside a success
+## envelope (`runtime tree --node-path X` returned the whole tree). Kept in step
+## by scripts/lib/audit_params.py, which fails `task check` on any difference.
+const DECLARED_PARAMS := {
+	"runtime.tree": ["max_depth"],
+	"runtime.get": ["node_path", "properties"],
+	"runtime.set": ["node_path", "property", "value"],
+	"runtime.call": ["node_path", "method", "args"],
+	"runtime.eval": ["code"],
+	"runtime.screenshot": ["save_path", "half_resolution"],
+	"runtime.capture_frames": ["count", "frame_interval", "half_resolution"],
+	"runtime.monitor": ["node_path", "properties", "frame_count", "frame_interval"],
+	"runtime.start_recording": [],
+	"runtime.stop_recording": [],
+	"runtime.replay": ["events", "speed"],
+	"runtime.find_by_script": ["script", "properties"],
+	"runtime.autoload": ["name", "properties"],
+	"runtime.batch_get": ["nodes"],
+	"runtime.find_ui": ["type_filter"],
+	"runtime.click_text": ["text", "partial"],
+	"runtime.wait_for": ["node_path", "timeout", "poll_frames"],
+	"runtime.find_nearby": ["position", "radius", "type_filter", "group_filter", "max_results"],
+	"runtime.navigate": ["target", "player_path", "camera_path", "move_speed"],
+	"runtime.move_to": ["target", "player_path", "camera_path", "arrival_radius", "run", "look_at_target", "timeout"],
+	"runtime.watch_signals": ["node_paths", "signal_filter", "duration_ms"],
+	"runtime.await_signal": ["node_path", "signal", "timeout"],
+	"runtime.errors": ["since_seq", "clear"],
+	"playtest.start": ["name", "sample_every"],
+	"playtest.mark": ["label"],
+	"playtest.event": ["name", "data"],
+	"playtest.status": [],
+	"playtest.stop": [],
+	"input.key": ["keycode", "pressed", "shift", "ctrl", "alt"],
+	"input.tap": ["keycode", "shift", "ctrl", "alt", "frame_delay"],
+	"input.click": ["x", "y", "button", "pressed", "double_click", "auto_release"],
+	"input.move": ["x", "y", "relative_x", "relative_y", "button_mask", "unhandled"],
+	"input.action": ["action", "pressed", "strength"],
+	"input.sequence": ["events", "frame_delay"],
+}
+
+## Params a transport adds for routing (command_router.gd's _TRANSPORT_PARAMS).
+const TRANSPORT_PARAMS := ["game"]
 
 var inspector: Node  # MCPGameInspector, set by the parent before start()
 
@@ -221,15 +272,33 @@ func _handle_message(ws: WebSocketPeer, text: String) -> void:
 		return
 
 	var req: Dictionary = msg
-	var method: String = req.get("method", "")
+	var id: Variant = req.get("id")
+	# Typed assignments straight from the request raised a script error on a
+	# non-string method or `"params": null`, and the caller got no answer at all.
+	var raw_method: Variant = req.get("method", "")
+	if not raw_method is String:
+		_send(ws, id, null, {"code": -32600, "message": "method must be a string"})
+		return
+	var method: String = raw_method
 	# Heartbeat control frames carry no id; never surface them.
 	if method == "ping" or method == "pong":
 		return
-	var id: Variant = req.get("id")
-	var params: Dictionary = req.get("params", {})
-
 	if method.is_empty():
 		_send(ws, id, null, {"code": -32600, "message": "Missing method"})
+		return
+	var raw_params: Variant = req.get("params", {})
+	if raw_params == null:
+		raw_params = {}
+	if not raw_params is Dictionary:
+		_send(ws, id, null, {"code": -32602, "message": "params must be an object, got %s" % type_string(typeof(raw_params))})
+		return
+	var params: Dictionary = raw_params
+
+	# Before any handler runs, as the router does: a refusal after the work would
+	# report failure on a call that already acted on the game.
+	var rejection := _reject_unknown_params(method, params)
+	if not rejection.is_empty():
+		_send(ws, id, null, rejection)
 		return
 
 	if RUNTIME_MAP.has(method):
@@ -242,6 +311,44 @@ func _handle_message(ws: WebSocketPeer, text: String) -> void:
 			"message": "Method not found: %s" % method,
 			"data": {"available_methods": _available_methods()},
 		})
+
+
+## The router's -32602 refusal (command_router._reject_unknown_params), same
+## message, data keys and did-you-mean rule, so a caller reads one shape on both
+## channels. A method with no table entry is not checked (it is answered -32601).
+func _reject_unknown_params(method: String, params: Dictionary) -> Dictionary:
+	if not DECLARED_PARAMS.has(method):
+		return {}
+	var documented: Array = DECLARED_PARAMS[method]
+	var unknown: Array = []
+	var hints: Array = []
+	for key in params:
+		var k := str(key)
+		if k in documented or k in TRANSPORT_PARAMS:
+			continue
+		unknown.append(k)
+		var best := ""
+		var best_score := 0.0
+		for d in documented:
+			var score: float = k.similarity(str(d))
+			if score > best_score:
+				best_score = score
+				best = str(d)
+		if best_score >= 0.4:
+			hints.append("'%s' is not a %s param. Did you mean '%s'?" % [k, method, best])
+		else:
+			hints.append("'%s' is not a %s param (see %s --help)" % [k, method, method])
+	if unknown.is_empty():
+		return {}
+	return {
+		"code": -32602,
+		"message": "Unknown param(s) for %s: %s" % [method, ", ".join(unknown)],
+		"data": {
+			"unknown_params": unknown,
+			"unknown_params_hint": "; ".join(hints),
+			"declared_params": documented.duplicate(),
+		},
+	}
 
 
 func _available_methods() -> Array:
@@ -262,6 +369,10 @@ func _enqueue_runtime(ws: WebSocketPeer, id: Variant, method: String, params: Di
 	if method == "runtime.eval":
 		var code: String = params.get("code", "")
 		print("[MCP Game] runtime.eval executing (%d bytes):\n%s\n[MCP Game] --- end runtime.eval ---" % [code.length(), code])
+	elif method == "runtime.call":
+		# The same line runtime_commands._call_method audits on the editor hop.
+		var call_text := "%s.%s(%s)" % [str(params.get("node_path", "")), str(params.get("method", "")), str(params.get("args", []))]
+		print("[MCP Game] runtime.call executing (%d bytes):\n%s\n[MCP Game] --- end runtime.call ---" % [call_text.length(), call_text])
 	_queue.append({"ws": ws, "id": id, "cmd": RUNTIME_MAP[method], "params": params})
 	_pump_queue()
 
@@ -339,6 +450,9 @@ func _bi_key(params: Dictionary) -> Dictionary:
 	var kc: String = str(params.get("keycode", ""))
 	if kc.is_empty():
 		return _input_param_error("keycode")
+	var bad_key := _key_name_error(kc)
+	if not bad_key.is_empty():
+		return bad_key
 	var event := _key_dict(params, kc)
 	event["pressed"] = _bool(params, "pressed", true)
 	return {"payload": [event], "result": {"sent": true, "event": event}}
@@ -348,6 +462,9 @@ func _bi_tap(params: Dictionary) -> Dictionary:
 	var kc: String = str(params.get("keycode", ""))
 	if kc.is_empty():
 		return _input_param_error("keycode")
+	var bad_key := _key_name_error(kc)
+	if not bad_key.is_empty():
+		return bad_key
 	var press := _key_dict(params, kc)
 	press["pressed"] = true
 	var release := _key_dict(params, kc)
@@ -404,9 +521,14 @@ func _bi_sequence(params: Dictionary) -> Dictionary:
 	var events: Array = params["events"]
 	if events.is_empty():
 		return {"error": {"code": -32602, "message": "'events' array is empty"}}
-	for e in events:
+	for i in events.size():
+		var e: Variant = events[i]
 		if not e is Dictionary or not (e as Dictionary).has("type"):
 			return {"error": {"code": -32602, "message": "Each event needs a 'type'"}}
+		if str(e["type"]) == "key":
+			var bad_key := _key_name_error(str(e.get("keycode", "")), i)
+			if not bad_key.is_empty():
+				return bad_key
 	var frame_delay := _int(params, "frame_delay", 1)
 	var payload: Variant
 	if frame_delay <= 0:
@@ -414,6 +536,21 @@ func _bi_sequence(params: Dictionary) -> Dictionary:
 	else:
 		payload = {"sequence_events": events, "frame_delay": frame_delay}
 	return {"payload": payload, "result": {"sent": true, "event_count": events.size(), "frame_delay": frame_delay}}
+
+
+## input_commands._key_name_error's refusal, same message and data, or {}.
+## Injection is fire-and-forget, so this is the last point that can answer for a
+## key MCPGameInput would resolve to KEY_NONE. `event` indexes input.sequence.
+func _key_name_error(key_name: String, event := -1) -> Dictionary:
+	var check := KeyNames.resolve(key_name)
+	if check["ok"]:
+		return {}
+	var data: Dictionary = check["data"]
+	var message: String = check["message"]
+	if event >= 0:
+		data["event"] = event
+		message = "events[%d]: %s" % [event, message]
+	return {"error": {"code": -32602, "message": message, "data": data}}
 
 
 func _key_dict(params: Dictionary, keycode: String) -> Dictionary:
@@ -455,7 +592,7 @@ func _send(ws: WebSocketPeer, id: Variant, result: Variant, err: Variant) -> voi
 		resp["error"] = err
 	else:
 		resp["result"] = result if result != null else {}
-	ws.send_text(JSON.stringify(resp))
+	ws.send_text(JsonWire.stringify(resp))
 	# Flush now so a response to `runtime.eval get_tree().quit()` reaches the client
 	# before the process tears the socket down at end of frame.
 	ws.poll()
@@ -463,14 +600,23 @@ func _send(ws: WebSocketPeer, id: Variant, result: Variant, err: Variant) -> voi
 
 # --- Discovery file ---------------------------------------------------------
 
+## The shared names plus one keyed to this checkout. user:// is named after
+## config/name, so worktrees of one project share the shared names and the last
+## game to bind wins them; the CLI reads the keyed file whose project_path
+## matches its project first, and older CLIs keep reading the shared one.
+func _discovery_paths() -> Array:
+	return [DISCOVERY_PATH, LEGACY_DISCOVERY_PATH, "user://swallowtail-game" + Identity.ipc_suffix() + ".json"]
+
+
 func _write_discovery() -> void:
 	var info := {
 		"port": _port,
 		"pid": OS.get_process_id(),
 		"project_name": str(ProjectSettings.get_setting("application/config/name", "")),
+		"project_path": ProjectSettings.globalize_path("res://"),
 		"started_unix": int(Time.get_unix_time_from_system()),
 	}
-	for path: String in [DISCOVERY_PATH, LEGACY_DISCOVERY_PATH]:
+	for path: String in _discovery_paths():
 		var f := FileAccess.open(path, FileAccess.WRITE)
 		if f:
 			f.store_string(JSON.stringify(info))
@@ -480,7 +626,7 @@ func _write_discovery() -> void:
 ## Remove our own discovery file on clean shutdown. Guard on pid so we never
 ## delete a sibling game instance's live file (same project shares user://).
 func _remove_discovery() -> void:
-	for path: String in [DISCOVERY_PATH, LEGACY_DISCOVERY_PATH]:
+	for path: String in _discovery_paths():
 		_remove_discovery_path(path)
 
 
@@ -499,8 +645,15 @@ func _remove_discovery_path(path: String) -> void:
 
 ## On start, drop a leftover discovery file unless its recorded pid is still
 ## running (a live sibling instance). Junk/unparseable files are treated as stale.
+## Every checkout's keyed file is swept, not only this one's: an editor-stopped
+## game is killed before it can remove its own, and a deleted worktree's file
+## would otherwise stay in the shared user dir for good.
 func _clear_stale_discovery() -> void:
-	for path: String in [DISCOVERY_PATH, LEGACY_DISCOVERY_PATH]:
+	var paths := _discovery_paths()
+	for file_name: String in DirAccess.get_files_at("user://"):
+		if file_name.begins_with("swallowtail-game_") and file_name.ends_with(".json"):
+			paths.append("user://" + file_name)
+	for path: String in paths:
 		_clear_stale_discovery_path(path)
 
 
