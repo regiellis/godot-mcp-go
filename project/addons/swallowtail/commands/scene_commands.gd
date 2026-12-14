@@ -125,11 +125,12 @@ func _open(params: Dictionary) -> Dictionary:
 	# reload_scene_from_path does NOT change which tab is current, so a scene that
 	# was open but inactive used to stay inactive while this reported opened=true,
 	# and every later command then targeted the previously-active scene instead.
-	# Reload first (that is the documented discard), then switch to it.
+	# Switch first: before 4.7, reloading a tab to the right of the current one
+	# left the editor unable to switch to it in the same call.
 	if force and was_open and EditorInterface.has_method("reload_scene_from_path"):
-		EditorInterface.reload_scene_from_path(normalized)
 		if not was_active:
 			EditorInterface.open_scene_from_path(normalized)
+		EditorInterface.reload_scene_from_path(normalized)
 		var reload_refusal := _open_failure(normalized)
 		if not reload_refusal.is_empty():
 			return reload_refusal

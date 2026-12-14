@@ -294,10 +294,11 @@ func _assert_node_state(params: Dictionary) -> void:
 		_respond({"error": "Node not found: %s" % params.get("node_path", "")})
 		return
 	var prop: String = params.get("property", "")
-	if not prop in node:
-		_respond({"error": "Property '%s' not found on %s" % [prop, node.get_class()]})
+	var read := PropertyParser.read_path(node, prop)
+	if not bool(read["ok"]):
+		_respond({"error": read["reason"], "error_code": -32001})
 		return
-	var actual: Variant = node.get(prop)
+	var actual: Variant = read["value"]
 	var expected: Variant = params.get("expected")
 	var op: String = params.get("operator", "eq")
 	var verdict := _compare(actual, expected, op)
@@ -575,13 +576,22 @@ func _set_node_property(params: Dictionary) -> void:
 	if not bool(parsed["ok"]):
 		_respond({"error": "Cannot set '%s': %s" % [property, String(parsed["reason"])], "error_code": -32602})
 		return
+	var refusal := PropertyParser.enum_refusal(node, property, parsed["value"])
+	if not refusal.is_empty():
+		_respond({"error": "Cannot set '%s': %s" % [property, refusal], "error_code": -32602})
+		return
 	node.set(property, parsed["value"])
-	_respond({
+	var kept: Variant = node.get(property)
+	var out := {
 		"node_path": _rel(node),
 		"property": property,
 		"old_value": PropertyParser.serialize_value(old_value),
-		"new_value": PropertyParser.serialize_value(node.get(property)),
-	})
+		"new_value": PropertyParser.serialize_value(kept),
+	}
+	var difference := PropertyParser.write_difference(parsed["value"], old_value, kept)
+	if not difference.is_empty():
+		out["not_as_requested"] = {property: difference}
+	_respond(out)
 
 
 ## Call a method on a live node. The runtime twin of node.call, so driving a

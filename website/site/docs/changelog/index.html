@@ -263,6 +263,24 @@
 <a href="https://keepachangelog.com/en/1.1.0/">Keep a Changelog</a>; this project aims to
 follow <a href="https://semver.org/">Semantic Versioning</a>.</p>
 <h2 id="unreleased">[Unreleased]<a class="heading-anchor" aria-hidden="" tabindex="-1" data-search-ignore="all" href="#unreleased">#</a></h2>
+<h2 id="131---2026-12-13">[1.3.1] - 2026-12-13<a class="heading-anchor" aria-hidden="" tabindex="-1" data-search-ignore="all" href="#131---2026-12-13">#</a></h2>
+<h3 id="fixed-131">Fixed<a class="heading-anchor" aria-hidden="" tabindex="-1" data-search-ignore="all" href="#fixed-131">#</a></h3>
+<ul>
+<li><strong><code>node set</code>, <code>node add</code> and <code>runtime set</code> refuse an enum value the engine rejects</strong>, and list the valid ones. <code>horizontal_alignment</code> 99 kept the old value and answered success. When any other property reads back as something other than what was sent, such as a value a setter clamped, <code>not_as_requested</code> names it with what was kept.</li>
+<li><strong><code>script attach</code> refuses a script that does not compile</strong>, with its diagnostics, and a script whose base class the node is not. Both answered <code>attached: true</code>.</li>
+<li><strong><code>script edit</code> and <code>shader edit</code> match text in files with Windows line endings.</strong> A search over several lines written with <code>\n</code> found nothing in them, and inserted text left the file with mixed endings. The edit now keeps the ending the file uses.</li>
+<li><strong><code>script edit</code> and <code>shader edit</code> refuse an edit where no replacement matched</strong>, instead of answering success with <code>changes_made: 0</code>. When only some match, <code>unmatched</code> lists the others. A regular expression that does not compile is refused too.</li>
+<li><strong><code>batch</code> commands accept your own script classes as <code>--type</code></strong>, subclasses included, and refuse a name that is neither an engine class nor a script class. Both used to match nothing and answer success.</li>
+<li><strong><code>batch cross-scene-set-property</code> reloads the open scenes that instance a scene it wrote.</strong> They kept showing the old values. A scene with unsaved changes is left alone and listed in <code>stale_open_scenes</code>, as is every such scene before Godot 4.7, where the editor cannot say which have unsaved changes.</li>
+<li><strong><code>test run-scenario</code> and <code>test assert-node-state</code> read <code>position:x</code>, <code>modulate:a</code> and <code>shape:size</code>.</strong> The scenario accepted such a path and then failed the assertion partway through.</li>
+<li><strong><code>scene open --force</code> reaches an open scene to the right of the current tab</strong> before Godot 4.7. The call failed and left the editor on the other scene.</li>
+<li><strong><code>editor reload</code> waits for a scan that is already running, then scans.</strong> Called while the editor was starting, it answered before your new files were registered.</li>
+<li><strong><code>node set-anchor</code> measures the node where it sits in the scene.</strong> On Godot 4.8 a Label set to <code>left_wide</code>, <code>right_wide</code> or <code>vcenter_wide</code> came out 1 pixel wide. On every version the preset ignored a font size inherited from a parent's theme, and <code>--keep-offsets</code> shrank a stretched control to nothing.</li>
+</ul>
+<h3 id="verified-131">Verified<a class="heading-anchor" aria-hidden="" tabindex="-1" data-search-ignore="all" href="#verified-131">#</a></h3>
+<ul>
+<li>The official 4.3, 4.4.1, 4.5.2, 4.6.3, 4.7.2 and 4.8 stables, each with all 338 commands registered. The same checks run against 1.3.0 fail.</li>
+</ul>
 <h2 id="130---2026-12-13">[1.3.0] - 2026-12-13<a class="heading-anchor" aria-hidden="" tabindex="-1" data-search-ignore="all" href="#130---2026-12-13">#</a></h2>
 <h3 id="added-130">Added<a class="heading-anchor" aria-hidden="" tabindex="-1" data-search-ignore="all" href="#added-130">#</a></h3>
 <ul>
@@ -2429,6 +2447,12 @@ them it returns clean errors.</li>
 <ul data-scope-p33bl5ka>
 <li class="toc-item depth-2" data-scope-p33bl5ka>
 <a href="#unreleased" data-toc="unreleased" data-scope-p33bl5ka>[Unreleased]</a></li>
+<li class="toc-item depth-2" data-scope-p33bl5ka>
+<a href="#131---2026-12-13" data-toc="131---2026-12-13" data-scope-p33bl5ka>[1.3.1] - 2026-12-13</a></li>
+<li class="toc-item depth-3" data-scope-p33bl5ka>
+<a href="#fixed-131" data-toc="fixed-131" data-scope-p33bl5ka>Fixed</a></li>
+<li class="toc-item depth-3" data-scope-p33bl5ka>
+<a href="#verified-131" data-toc="verified-131" data-scope-p33bl5ka>Verified</a></li>
 <li class="toc-item depth-2" data-scope-p33bl5ka>
 <a href="#130---2026-12-13" data-toc="130---2026-12-13" data-scope-p33bl5ka>[1.3.0] - 2026-12-13</a></li>
 <li class="toc-item depth-3" data-scope-p33bl5ka>

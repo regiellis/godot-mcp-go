@@ -380,6 +380,10 @@ func _set_property(params: Dictionary) -> Dictionary:
 			parsed = _resolve_prop_value(node, root, property, to_set[property], raw_old[property])
 		if parsed[1] != null:
 			return parsed[1]
+		var target: Object = subs[property]["holder"] if subs.has(property) else node
+		var refusal := PropertyParser.enum_refusal(target, String(subs[property]["leaf"]) if subs.has(property) else property, parsed[0])
+		if not refusal.is_empty():
+			return error_invalid_params("Cannot set '%s': %s" % [property, refusal])
 		old_values[property] = PropertyParser.serialize_value(raw_old[property])
 		resolved[property] = parsed[0]
 	if subs.is_empty():
@@ -400,10 +404,17 @@ func _set_property(params: Dictionary) -> Dictionary:
 		undo_redo.commit_action()
 
 	var new_values := {}
+	var differs := {}
 	for property: String in to_set:
-		new_values[property] = PropertyParser.serialize_value(node.get_indexed(NodePath(property)) if subs.has(property) else node.get(property))
+		var kept: Variant = node.get_indexed(NodePath(property)) if subs.has(property) else node.get(property)
+		new_values[property] = PropertyParser.serialize_value(kept)
+		var difference := PropertyParser.write_difference(resolved[property], raw_old[property], kept)
+		if not difference.is_empty():
+			differs[property] = difference
 
 	var out := {"node": str(root.get_path_to(node)), "properties": new_values}
+	if not differs.is_empty():
+		out["not_as_requested"] = differs
 	if not subs.is_empty():
 		out["sub_resources"] = _describe_sub_writes(subs, node, root)
 	if to_set.size() == 1: # preserve the original single-set response shape for back-compat
@@ -768,15 +779,11 @@ func _set_anchor(params: Dictionary) -> Dictionary:
 	var old_mode: int = control.get("layout_mode")
 	var old_preset: int = control.get("anchors_preset")
 
-	var target := control.duplicate() as Control
-	target.set_anchors_and_offsets_preset(preset,
-		Control.PRESET_MODE_KEEP_SIZE if keep else Control.PRESET_MODE_MINSIZE)
-	target.grow_horizontal = _GROW_BY_PRESET[preset][0]
-	target.grow_vertical = _GROW_BY_PRESET[preset][1]
-
 	# Writing anchors_preset clears a "Custom" anchors choice, which would
-	# otherwise keep it reading -1; the explicit values after it then apply the
-	# offsets keep_offsets asked for. UndoRedo runs undo operations in the order
+	# otherwise keep it reading -1. It also resizes the node, so the old rect goes
+	# back before the engine applies the preset with the mode keep_offsets asked
+	# for. That runs on the node itself: an off-tree duplicate has no parent size
+	# and no inherited theme, and measures wrong. UndoRedo runs undo operations in the order
 	# they were added, so layout_mode is restored first (setting Position resets
 	# the anchors to top_left), then the old preset, then the exact old values.
 	var undo_redo := get_undo_redo()
@@ -787,9 +794,15 @@ func _set_anchor(params: Dictionary) -> Dictionary:
 	undo_redo.add_do_property(control, "anchors_preset", preset)
 	undo_redo.add_undo_property(control, "anchors_preset", old_preset)
 	for p: String in props:
-		undo_redo.add_do_property(control, p, target.get(p))
+		undo_redo.add_do_property(control, p, old_values[p])
 		undo_redo.add_undo_property(control, p, old_values[p])
-	target.free()
+	# false holds the rect while the anchors move. set_anchors_and_offsets_preset
+	# passes true, which collapses a stretched node before KEEP_SIZE reads its size.
+	undo_redo.add_do_method(control, "set_anchors_preset", preset, false)
+	undo_redo.add_do_method(control, "set_offsets_preset", preset,
+		Control.PRESET_MODE_KEEP_SIZE if keep else Control.PRESET_MODE_MINSIZE)
+	undo_redo.add_do_property(control, "grow_horizontal", _GROW_BY_PRESET[preset][0])
+	undo_redo.add_do_property(control, "grow_vertical", _GROW_BY_PRESET[preset][1])
 	undo_redo.commit_action()
 	return success({
 		"node_path": str(get_edited_root().get_path_to(control)),
@@ -1128,7 +1141,7 @@ func get_command_docs() -> Dictionary:
 			],
 		},
 		"node.set": {
-			"description": "Set node properties. Two forms: singular --property + --value, OR a batch --properties object; the batch validates all names up front and writes atomically in one undo action. A name may be the engine's sub-property path into a resource the node holds (shape:size, environment:ambient_light_energy, environment:sky:sky_material), coerced against that resource property's declared type; it changes the resource object itself, so the result's sub_resources names every other node of the scene sharing it, and a resource file (.tres) is changed for every scene that uses it and written by the next scene.save. A resource built into another scene is refused (-32009), since the change could not be saved. Only resources are reached into: a Variant component such as position:x is refused, so set the whole value.",
+			"description": "Set node properties. Two forms: singular --property + --value, OR a batch --properties object; the batch validates all names up front and writes atomically in one undo action. A name may be the engine's sub-property path into a resource the node holds (shape:size, environment:ambient_light_energy, environment:sky:sky_material), coerced against that resource property's declared type; it changes the resource object itself, so the result's sub_resources names every other node of the scene sharing it, and a resource file (.tres) is changed for every scene that uses it and written by the next scene.save. A resource built into another scene is refused (-32009), since the change could not be saved. Only resources are reached into: a Variant component such as position:x is refused, so set the whole value. An enum value the engine rejects is refused with the list of valid ones. When a property reads back as something other than what was sent, not_as_requested names it with requested, kept, and applied (false when the old value is still there).",
 			"params": [
 				doc_param("node_path", "NodePath", true, "Target node."),
 				doc_param("property", "String", false, "Property name (singular form; pair with --value), or a sub-property path such as shape:size. Omit when using --properties."),

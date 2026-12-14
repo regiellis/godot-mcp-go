@@ -6,6 +6,7 @@ extends "res://addons/swallowtail/commands/base_command.gd"
 
 const CSharpCommands := preload("res://addons/swallowtail/commands/csharp_commands.gd")
 const GDScriptLinter := preload("res://addons/swallowtail/utils/gdscript_linter.gd")
+const FileEdits := preload("res://addons/swallowtail/utils/text_edit.gd")
 
 
 func get_commands() -> Dictionary:
@@ -213,15 +214,12 @@ func _edit(params: Dictionary) -> Dictionary:
 	var content := file.get_as_text()
 	file.close()
 
-	var edited := _apply_edit(content, params)
+	var edited := _apply_edit(path, content, params)
 	if edited[1] != null:
 		return edited[1]
 	var new_content: String = edited[0]
 	var changes: int = edited[2]
 	var details: Dictionary = edited[3]
-
-	if changes == 0:
-		return success({"path": path, "changes_made": 0, "message": "No changes applied"})
 
 	file = FileAccess.open(path, FileAccess.WRITE)
 	if file == null:
@@ -239,27 +237,25 @@ func _edit(params: Dictionary) -> Dictionary:
 ## details], where `details` is extra result fields the mode wants reported.
 ## Modes (checked in order): replacements[] | content+start_line/end_line |
 ## content (full replace) | insert_at_line+text.
-func _apply_edit(content: String, params: Dictionary) -> Array:
+func _apply_edit(path: String, original: String, params: Dictionary) -> Array:
 	if params.has("replacements") and params["replacements"] is Array:
-		var changes := 0
-		for replacement in params["replacements"]:
-			if not replacement is Dictionary:
-				continue
-			var search: String = replacement.get("search", "")
-			if search.is_empty():
-				continue
-			var replace: String = replacement.get("replace", "")
-			if replacement.get("regex", false):
-				var regex := RegEx.new()
-				if regex.compile(search) == OK:
-					var updated := regex.sub(content, replace, true)
-					if updated != content:
-						content = updated
-						changes += 1
-			elif content.contains(search):
-				content = content.replace(search, replace)
-				changes += 1
-		return [content, null, changes, {}]
+		var list: Array = params["replacements"]
+		if list.is_empty():
+			return [original, error_invalid_params("replacements is empty"), 0, {}]
+		var done := FileEdits.replace_all(original, list)
+		if not String(done["error"]).is_empty():
+			return [original, error_invalid_params(done["error"]), 0, {}]
+		var unmatched: Array = done["unmatched"]
+		if int(done["changes"]) == 0:
+			return [original, error(-32001, FileEdits.no_match_message(path, original, list), {
+				"path": path, "changes_made": 0, "unmatched": unmatched,
+				"suggestion": "Read the text with script.read and search for it exactly, indentation included.",
+			}), 0, {}]
+		return [done["content"], null, done["changes"], {"unmatched": unmatched} if not unmatched.is_empty() else {}]
+
+	# The line edits work on LF text and put the file's own ending back.
+	var eol := FileEdits.ending(original)
+	var content := FileEdits.to_lf(original) if eol == "\r\n" else original
 
 	if params.has("content") and (params.has("start_line") or params.has("end_line")):
 		if not params.has("start_line"):
@@ -273,13 +269,13 @@ func _apply_edit(content: String, params: Dictionary) -> Array:
 			return [content, error_invalid_params("end_line must be >= start_line"), 0, {}]
 		if start_line > lines.size() or end_line > lines.size():
 			return [content, error_invalid_params("line range is beyond the end of the file (%d lines)" % lines.size()), 0, {}]
-		var replacement_lines := str(params["content"]).split("\n")
+		var replacement_lines := (str(params["content"]) if eol.is_empty() else FileEdits.to_lf(str(params["content"]))).split("\n")
 		var start_index := start_line - 1
 		for _i in range(end_line - start_line + 1):
 			lines.remove_at(start_index)
 		for i in range(replacement_lines.size()):
 			lines.insert(start_index + i, replacement_lines[i])
-		return ["\n".join(lines), null, 1, {}]
+		return [_join_lines(lines, eol), null, 1, {}]
 
 	if params.has("content"):
 		return [str(params["content"]), null, 1, {}]
@@ -296,10 +292,15 @@ func _apply_edit(content: String, params: Dictionary) -> Array:
 			details["clamped"] = true
 			details["requested_line"] = requested
 			details["line_count"] = lines.size()
-		lines.insert(line_num, str(params["text"]))
-		return ["\n".join(lines), null, 1, details]
+		lines.insert(line_num, str(params["text"]) if eol.is_empty() else FileEdits.to_lf(str(params["text"])))
+		return [_join_lines(lines, eol), null, 1, details]
 
 	return [content, error_invalid_params("No edit specified. Provide replacements, content, or insert_at_line+text."), 0, {}]
+
+
+func _join_lines(lines: PackedStringArray, eol: String) -> String:
+	var text := "\n".join(lines)
+	return text.replace("\n", "\r\n") if eol == "\r\n" else text
 
 
 ## Make BOTH halves of the editor's view current after writing `path`: the
@@ -345,9 +346,26 @@ func _attach(params: Dictionary) -> Dictionary:
 		return error_not_found("Node '%s'" % node_path, "Use scene.tree to see available nodes")
 	if not FileAccess.file_exists(script_path):
 		return error_not_found("Script '%s'" % script_path)
+	# load() hands back a Script for a file that does not parse, and set_script then
+	# attaches it, so the verdict has to come from a compile. C# has no per-file one.
+	if script_path.get_extension().to_lower() == "gd":
+		var verdict := _validate_one(script_path)
+		if not bool(verdict["valid"]):
+			return error(-32602, "Script '%s' does not compile, so it was not attached" % script_path, {
+				"script_path": script_path,
+				"diagnostics": verdict["diagnostics"],
+				"diagnostics_available": verdict["diagnostics_available"],
+				"suggestion": "Fix the script and check it with script.validate --path %s, then attach it." % script_path,
+			})
 	var script: Script = load(script_path)
 	if script == null:
 		return error_internal("Failed to load script: %s" % script_path)
+	# set_script refuses this with nothing but an Output line. An unbuilt C# script
+	# has no base type yet, which is not a mismatch.
+	var base_type := String(script.get_instance_base_type())
+	if not base_type.is_empty() and not node.is_class(base_type):
+		return error_invalid_params("Script '%s' extends %s, so it cannot be attached to '%s', a %s" % [
+			script_path, base_type, node_path, node.get_class()])
 
 	var old_script: Variant = node.get_script()
 	var undo_redo := get_undo_redo()
@@ -859,7 +877,7 @@ func get_command_docs() -> Dictionary:
 			],
 		},
 		"script.edit": {
-			"description": "Edit an existing script via one of four modes: --replacements (search/replace list), --content with --start-line/--end-line (replace a line range), --content alone (full replace), or --insert-at-line + --text (insert).",
+			"description": "Edit an existing script via one of four modes: --replacements (search/replace list), --content with --start-line/--end-line (replace a line range), --content alone (full replace), or --insert-at-line + --text (insert). Text is matched and written in the line ending the file uses, so search with \\n whatever the file has. A replacements call where nothing matched is refused (-32001) and writes nothing; when only some matched, unmatched lists the indexes of the others.",
 			"params": [
 				doc_param("path", "String", true, "res:// path to the script."),
 				doc_param("replacements", "Array", false, "List of {search, replace, regex?} edits."),
@@ -872,7 +890,7 @@ func get_command_docs() -> Dictionary:
 			],
 		},
 		"script.attach": {
-			"description": "Attach an existing script (--script-path) to a node (--node-path) in the edited scene. Undoable.",
+			"description": "Attach an existing script (--script-path) to a node (--node-path) in the edited scene. A GDScript file that does not compile is refused with its diagnostics, and so is a script whose base class the node is not. Undoable.",
 			"params": [
 				doc_param("node_path", "NodePath", true, "Node to attach the script to."),
 				doc_param("script_path", "String", true, "res:// path to the script."),
