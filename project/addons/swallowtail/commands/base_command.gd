@@ -505,6 +505,51 @@ func find_script_class(class_name_str: String) -> Script:
 	return null
 
 
+## Resolve a node type a caller named, an engine class or a script class_name,
+## into what node_matches_type compares against. Returns [matcher, error]. A name
+## that is neither is refused: matching it found nothing and read as a clean
+## answer.
+func resolve_node_type(type: String) -> Array:
+	if ClassDB.class_exists(type):
+		if type != "Object" and not ClassDB.is_parent_class(type, "Node"):
+			return [{}, error_invalid_params("'%s' is not a node class" % type)]
+		return [{"name": type, "native": type, "script": ""}, null]
+	var classes := {}
+	for entry: Dictionary in ProjectSettings.get_global_class_list():
+		classes[String(entry.get("class", ""))] = entry
+	if not classes.has(type):
+		var best := ""
+		var best_score := 0.5
+		for known: String in Array(ClassDB.get_inheriters_from_class("Node")) + classes.keys():
+			var score := known.to_lower().similarity(type.to_lower())
+			if score > best_score:
+				best = known
+				best_score = score
+		return [{}, error_invalid_params("Unknown node type '%s': neither an engine class nor a script class_name in this project.%s" % [
+			type, " Did you mean '%s'?" % best if not best.is_empty() else ""])]
+	# The list names each class's immediate parent, which may be a script class too.
+	var native := type
+	while classes.has(native):
+		native = String(classes[native].get("base", ""))
+	if not ClassDB.is_parent_class(native, "Node"):
+		return [{}, error_invalid_params("'%s' is a script class extending %s, not a node class" % [type, native])]
+	return [{"name": type, "native": native, "script": String(classes[type].get("path", ""))}, null]
+
+
+## Whether `node` is of the type resolve_node_type described, subclasses included.
+## Object.is_class knows engine classes only, so a script class is matched by
+## walking the attached script's bases.
+func node_matches_type(node: Node, matcher: Dictionary) -> bool:
+	if String(matcher["script"]).is_empty():
+		return node.is_class(String(matcher["name"]))
+	var script := node.get_script() as Script
+	while script != null:
+		if script.resource_path == matcher["script"]:
+			return true
+		script = script.get_base_script()
+	return false
+
+
 ## Instantiate a Resource by ClassDB class name OR by a class_name Resource
 ## script (so addon resource types work too). Returns null if not a Resource.
 func make_resource(type: String) -> Resource:
@@ -593,9 +638,13 @@ func notify_fs_rescan() -> void:
 	var efs := EditorInterface.get_resource_filesystem()
 	if efs == null:
 		return
-	efs.scan()
 	# Bounded: a scan that never settles must not hold the connection forever.
 	var deadline := Time.get_ticks_msec() + 30000
+	# scan() does nothing while another scan runs, such as the one an editor starts
+	# with, and that one may have passed the caller's files already.
+	while efs.is_scanning() and Time.get_ticks_msec() < deadline:
+		await get_tree().process_frame
+	efs.scan()
 	while efs.is_scanning() and Time.get_ticks_msec() < deadline:
 		await get_tree().process_frame
 
@@ -1014,6 +1063,10 @@ func apply_initial_properties(obj: Object, props: Dictionary) -> Dictionary:
 					failures.append("%s: %s" % [prop_name, String(built["reason"])])
 					continue
 				value = built["value"]
+		var refusal := PropertyParser.enum_refusal(obj, prop_name, value)
+		if not refusal.is_empty():
+			failures.append("%s: %s" % [prop_name, refusal])
+			continue
 		obj.set(prop_name, value)
 		# Containers can refuse an assignment with no error the caller sees;
 		# read the size back so a refusal cannot hide inside a success.

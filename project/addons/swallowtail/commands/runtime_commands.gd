@@ -309,7 +309,7 @@ func get_command_docs() -> Dictionary:
 			],
 		},
 		"runtime.set": {
-			"description": "Set a property on a node in the running game. Requires scene.play.",
+			"description": "Set a property on a node in the running game. An enum value the engine rejects is refused with the valid ones; when the property reads back as something else, not_as_requested says what was requested, what was kept, and applied (false when the old value is still there). Requires scene.play.",
 			"params": [
 				doc_param("node_path", "NodePath", true, "Node path in the running scene."),
 				doc_param("property", "String", true, "Property name."),

@@ -6,6 +6,25 @@ follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-13
+
+### Fixed
+
+- **`node set`, `node add` and `runtime set` refuse an enum value the engine rejects**, and list the valid ones. `horizontal_alignment` 99 kept the old value and answered success. When any other property reads back as something other than what was sent, such as a value a setter clamped, `not_as_requested` names it with what was kept.
+- **`script attach` refuses a script that does not compile**, with its diagnostics, and a script whose base class the node is not. Both answered `attached: true`.
+- **`script edit` and `shader edit` match text in files with Windows line endings.** A search over several lines written with `\n` found nothing in them, and inserted text left the file with mixed endings. The edit now keeps the ending the file uses.
+- **`script edit` and `shader edit` refuse an edit where no replacement matched**, instead of answering success with `changes_made: 0`. When only some match, `unmatched` lists the others. A regular expression that does not compile is refused too.
+- **`batch` commands accept your own script classes as `--type`**, subclasses included, and refuse a name that is neither an engine class nor a script class. Both used to match nothing and answer success.
+- **`batch cross-scene-set-property` reloads the open scenes that instance a scene it wrote.** They kept showing the old values. A scene with unsaved changes is left alone and listed in `stale_open_scenes`, as is every such scene before Godot 4.7, where the editor cannot say which have unsaved changes.
+- **`test run-scenario` and `test assert-node-state` read `position:x`, `modulate:a` and `shape:size`.** The scenario accepted such a path and then failed the assertion partway through.
+- **`scene open --force` reaches an open scene to the right of the current tab** before Godot 4.7. The call failed and left the editor on the other scene.
+- **`editor reload` waits for a scan that is already running, then scans.** Called while the editor was starting, it answered before your new files were registered.
+- **`node set-anchor` measures the node where it sits in the scene.** On Godot 4.8 a Label set to `left_wide`, `right_wide` or `vcenter_wide` came out 1 pixel wide. On every version the preset ignored a font size inherited from a parent's theme, and `--keep-offsets` shrank a stretched control to nothing.
+
+### Verified
+
+- The official 4.3, 4.4.1, 4.5.2, 4.6.3, 4.7.2 and 4.8 stables, each with all 338 commands registered. The same checks run against 1.3.0 fail.
+
 ## [1.3.0] - 2026-12-13
 
 ### Added

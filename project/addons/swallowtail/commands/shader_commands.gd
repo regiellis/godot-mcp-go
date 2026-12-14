@@ -1,6 +1,8 @@
 @tool
 extends "res://addons/swallowtail/commands/base_command.gd"
 
+const FileEdits := preload("res://addons/swallowtail/utils/text_edit.gd")
+
 
 func get_commands() -> Dictionary:
 	return {
@@ -228,6 +230,7 @@ func _edit(params: Dictionary) -> Dictionary:
 		return guard
 
 	var changes_made := 0
+	var unmatched: Array = []
 	var content := ""
 
 	if params.has("content"):
@@ -240,15 +243,22 @@ func _edit(params: Dictionary) -> Dictionary:
 		content = file.get_as_text()
 		file.close()
 
-		for replacement in params["replacements"]:
-			if replacement is Dictionary:
-				var search := str(replacement.get("search", ""))
-				var replace := str(replacement.get("replace", ""))
-				if not search.is_empty() and content.contains(search):
-					content = content.replace(search, replace)
-					changes_made += 1
+		var list: Array = params["replacements"]
+		var done := FileEdits.replace_all(content, list)
+		if not String(done["error"]).is_empty():
+			return error_invalid_params(done["error"])
+		changes_made = done["changes"]
+		unmatched = done["unmatched"]
+		if changes_made == 0 and not list.is_empty():
+			return error(-32001, FileEdits.no_match_message(path, content, list), {
+				"path": path, "changes_made": 0, "unmatched": unmatched,
+				"suggestion": "Read the source with shader.read and search for it exactly, indentation included.",
+			})
+		content = done["content"]
 
 	var out := {"path": path, "changes_made": changes_made}
+	if not unmatched.is_empty():
+		out["unmatched"] = unmatched
 	if changes_made > 0:
 		var file := FileAccess.open(path, FileAccess.WRITE)
 		if file == null:
@@ -448,7 +458,7 @@ func get_command_docs() -> Dictionary:
 			"params": [
 				doc_param("path", "String", true, "Path to the shader file."),
 				doc_param("content", "String", false, "Full replacement source. Use this OR --replacements."),
-				doc_param("replacements", "Array", false, "Array of {search, replace} objects applied in order. Use instead of --content."),
+				doc_param("replacements", "Array", false, "Array of {search, replace} objects applied in order, matched in the line ending the file uses. When none match the call is refused (-32001) and nothing is written; unmatched lists the ones that did not. Use instead of --content."),
 				doc_param("force", "bool", false, "Overwrite even if the file is open in the script editor."),
 			],
 		},
