@@ -329,6 +329,107 @@ static func declared_type(obj: Object, property: String) -> Dictionary:
 	return {"found": false, "type": TYPE_NIL, "class_name": ""}
 
 
+## Why the object will not take `value` for an enum property, or "". An engine
+## enum setter rejects an index outside its range with an Output line and keeps
+## the old value, so the write reads as done. The hint alone cannot decide (some
+## properties take values their list leaves out), so a value outside the list is
+## tried and put back, and only one the object did not keep is refused. Call it
+## before the undo action opens.
+static func enum_refusal(obj: Object, property: String, value: Variant) -> String:
+	if typeof(value) != TYPE_INT:
+		return ""
+	for p in obj.get_property_list():
+		if String(p.get("name", "")) != property:
+			continue
+		if int(p.get("type", TYPE_NIL)) != TYPE_INT or int(p.get("hint", 0)) != PROPERTY_HINT_ENUM:
+			return ""
+		var allowed := PackedStringArray()
+		var next := 0
+		for item in String(p.get("hint_string", "")).split(",", false):
+			var at := item.rfind(":")
+			if at > 0 and item.substr(at + 1).strip_edges().is_valid_int():
+				next = item.substr(at + 1).strip_edges().to_int()
+				item = item.substr(0, at)
+			if next == int(value):
+				return ""
+			allowed.append("%d (%s)" % [next, item.strip_edges()])
+			next += 1
+		if allowed.is_empty():
+			return ""
+		var before: Variant = obj.get(property)
+		# The setter's own error line would sit in editor.errors or runtime.errors
+		# beside a refusal the caller already has.
+		var printing := Engine.print_error_messages
+		Engine.print_error_messages = false
+		obj.set(property, value)
+		var kept: Variant = obj.get(property)
+		obj.set(property, before)
+		Engine.print_error_messages = printing
+		if kept == value:
+			return ""
+		return "%s refuses %d. Values: %s" % [obj.get_class(), value, ", ".join(allowed)]
+	return ""
+
+
+## Compare what a write asked for with what the object now holds. Returns {} when
+## they agree, else {requested, kept, applied}: `applied` is false when the old
+## value is still there. It is a report and never an error, because a setter may
+## clamp, and an @export used as a button reads back unchanged by design.
+static func write_difference(requested: Variant, old: Variant, kept: Variant) -> Dictionary:
+	if _same_value(requested, kept):
+		return {}
+	return {
+		"requested": serialize_value(requested),
+		"kept": serialize_value(kept),
+		"applied": not _same_value(old, kept),
+	}
+
+
+static func _same_value(a: Variant, b: Variant) -> bool:
+	if a == null or b == null:
+		return a == null and b == null
+	if typeof(a) != typeof(b):
+		# A StringName, a NodePath or a resource reference reads back in another
+		# type than it was written in; text settles those, numbers compare as floats.
+		if typeof(a) in [TYPE_BOOL, TYPE_INT, TYPE_FLOAT] and typeof(b) in [TYPE_BOOL, TYPE_INT, TYPE_FLOAT]:
+			return is_equal_approx(float(a), float(b))
+		return str(a) == str(b)
+	match typeof(a):
+		TYPE_FLOAT:
+			# Godot stores most floats in 32 bits, so 0.1 comes back as 0.100000001.
+			return a == b or is_equal_approx(a, b) or (is_nan(a) and is_nan(b))
+		TYPE_VECTOR2, TYPE_VECTOR3, TYPE_VECTOR4, TYPE_COLOR, TYPE_RECT2, TYPE_AABB, \
+		TYPE_QUATERNION, TYPE_BASIS, TYPE_TRANSFORM2D, TYPE_TRANSFORM3D, TYPE_PLANE:
+			return a.is_equal_approx(b)
+		TYPE_ARRAY, TYPE_DICTIONARY, TYPE_PACKED_FLOAT32_ARRAY, TYPE_PACKED_FLOAT64_ARRAY:
+			return a.size() == b.size() # elements convert on assignment; a refused container comes back a different size
+	return a == b
+
+
+## Resolve a property path for a read: a plain name, a path into a held object
+## (shape:size), or a component of a built-in value (position:x, modulate:a).
+## Returns {ok, value, reason}. Reads only: writing a component is refused.
+static func read_path(obj: Object, path: String) -> Dictionary:
+	var parts := path.split(":")
+	var holder: Variant = obj
+	for i in parts.size():
+		var at := ":".join(parts.slice(0, i + 1))
+		if parts[i].is_empty():
+			return {"ok": false, "value": null, "reason": "Malformed property path '%s'" % path}
+		if holder is Object:
+			if not parts[i] in holder:
+				return {"ok": false, "value": null, "reason": "Property '%s' not found on %s" % [at, (holder as Object).get_class()]}
+			holder = (holder as Object).get(parts[i])
+		else:
+			# get_indexed answers null for a name the value does not have, where
+			# indexing it directly would stop the game at a debugger break.
+			var parent_type := type_string(typeof(holder))
+			holder = obj.get_indexed(NodePath(at))
+			if holder == null:
+				return {"ok": false, "value": null, "reason": "Property '%s' not found: %s has no '%s'" % [at, parent_type, parts[i]]}
+	return {"ok": true, "value": holder, "reason": ""}
+
+
 ## Strict counterpart to parse_value: returns {ok, value, reason} and REFUSES a
 ## coercion it cannot perform, instead of substituting a zero or a default. That is
 ## the difference between `area_size = 34` quietly becoming Vector2(0, 0) with a

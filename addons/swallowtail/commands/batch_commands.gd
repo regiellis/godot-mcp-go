@@ -25,6 +25,10 @@ func _find_nodes_by_type(params: Dictionary) -> Dictionary:
 	if r[1] != null:
 		return r[1]
 	var type_name: String = r[0]
+	var resolved := resolve_node_type(type_name)
+	if resolved[1] != null:
+		return resolved[1]
+	var matcher: Dictionary = resolved[0]
 
 	var root := get_edited_root()
 	if root == null:
@@ -32,13 +36,13 @@ func _find_nodes_by_type(params: Dictionary) -> Dictionary:
 
 	var recursive := optional_bool(params, "recursive", true)
 	var matches: Array = []
-	_search_by_type(root, root, type_name, recursive, matches)
+	_search_by_type(root, root, matcher, recursive, matches)
 
 	return success({"type": type_name, "matches": matches, "count": matches.size()})
 
 
-func _search_by_type(node: Node, root: Node, type_name: String, recursive: bool, matches: Array) -> void:
-	if node.is_class(type_name) or node.get_class() == type_name:
+func _search_by_type(node: Node, root: Node, matcher: Dictionary, recursive: bool, matches: Array) -> void:
+	if node_matches_type(node, matcher):
 		matches.append({
 			"name": String(node.name),
 			"path": str(root.get_path_to(node)),
@@ -46,7 +50,7 @@ func _search_by_type(node: Node, root: Node, type_name: String, recursive: bool,
 		})
 	if recursive:
 		for child in node.get_children():
-			_search_by_type(child, root, type_name, recursive, matches)
+			_search_by_type(child, root, matcher, recursive, matches)
 
 
 func _find_signal_connections(params: Dictionary) -> Dictionary:
@@ -89,6 +93,10 @@ func _set_property(params: Dictionary) -> Dictionary:
 	if r[1] != null:
 		return r[1]
 	var type_name: String = r[0]
+	var resolved := resolve_node_type(type_name)
+	if resolved[1] != null:
+		return resolved[1]
+	var matcher: Dictionary = resolved[0]
 
 	var rp := require_string(params, "property")
 	if rp[1] != null:
@@ -105,20 +113,20 @@ func _set_property(params: Dictionary) -> Dictionary:
 
 	var affected: Array = []
 	var changes: Array = []
-	_collect_property_changes(root, root, type_name, property, value, affected, changes)
+	_collect_property_changes(root, root, matcher, property, value, affected, changes)
 	if not changes.is_empty():
 		_apply_changes_with_undo(changes, property, "MCP: Batch set %s" % property)
 
 	return success({"property": property, "affected": affected, "count": affected.size()})
 
 
-func _collect_property_changes(node: Node, root: Node, type_name: String, property: String, value: Variant, affected: Array, changes: Array) -> void:
-	if node.is_class(type_name) or node.get_class() == type_name:
+func _collect_property_changes(node: Node, root: Node, matcher: Dictionary, property: String, value: Variant, affected: Array, changes: Array) -> void:
+	if node_matches_type(node, matcher):
 		if property in node:
 			affected.append(str(root.get_path_to(node)))
 			changes.append({"node": node, "old_value": node.get(property), "new_value": value})
 	for child in node.get_children():
-		_collect_property_changes(child, root, type_name, property, value, affected, changes)
+		_collect_property_changes(child, root, matcher, property, value, affected, changes)
 
 
 func _add_nodes(params: Dictionary) -> Dictionary:
@@ -235,6 +243,10 @@ func _cross_scene_set_property(params: Dictionary) -> Dictionary:
 	if r[1] != null:
 		return r[1]
 	var type_name: String = r[0]
+	var resolved := resolve_node_type(type_name)
+	if resolved[1] != null:
+		return resolved[1]
+	var matcher: Dictionary = resolved[0]
 
 	var rp := require_string(params, "property")
 	if rp[1] != null:
@@ -272,7 +284,7 @@ func _cross_scene_set_property(params: Dictionary) -> Dictionary:
 				var root := get_edited_root()
 				var live_changes: Array = []
 				var live_affected: Array = []
-				_collect_property_changes(root, root, type_name, property, value, live_affected, live_changes)
+				_collect_property_changes(root, root, matcher, property, value, live_affected, live_changes)
 				if not live_changes.is_empty():
 					_apply_changes_with_undo(live_changes, property, "MCP: Cross-scene set %s" % property)
 					scenes_affected.append({
@@ -292,7 +304,7 @@ func _cross_scene_set_property(params: Dictionary) -> Dictionary:
 		# editor's Output panel on every run.
 		var text := FileAccess.get_file_as_string(scene_path)
 		var summary := SceneText.node_header_summary(text)
-		if not summary["has_instances"] and not SceneText.any_type_matches(summary["types"], type_name):
+		if not summary["has_instances"] and not SceneText.any_type_matches(summary["types"], String(matcher["native"])):
 			skipped_no_match += 1
 			continue
 		var missing := SceneText.missing_ext_resources(text)
@@ -322,7 +334,7 @@ func _cross_scene_set_property(params: Dictionary) -> Dictionary:
 
 		var affected: Array = []
 		var changes: Array = []
-		_collect_property_changes(instance, instance, type_name, property, value, affected, changes)
+		_collect_property_changes(instance, instance, matcher, property, value, affected, changes)
 
 		if not changes.is_empty():
 			if not dry_run:
@@ -351,14 +363,16 @@ func _cross_scene_set_property(params: Dictionary) -> Dictionary:
 
 		instance.free()
 
-	if not scenes_affected.is_empty():
-		var written: Array = []
-		for entry: Dictionary in scenes_affected:
-			if entry["mode"] == "offline_saved":
-				written.append(entry["scene"])
+	var written: Array = []
+	for entry: Dictionary in scenes_affected:
+		if entry["mode"] == "offline_saved":
+			written.append(entry["scene"])
+	var dependents := {}
+	if not written.is_empty():
 		notify_fs_changed(written)
+		dependents = _refresh_open_dependents(written)
 
-	return success({
+	var out := {
 		"type": type_name,
 		"property": property,
 		"dry_run": dry_run,
@@ -373,7 +387,63 @@ func _cross_scene_set_property(params: Dictionary) -> Dictionary:
 		"total_scenes": scenes_affected.size(),
 		"total_nodes": total_nodes,
 		"message": "Dry run only. Re-run with force=true and dry_run=false to write closed scenes and live-edit the active open scene." if dry_run else "Changes applied.",
-	})
+	}
+	out.merge(dependents)
+	return success(out)
+
+
+## An open scene keeps the instances it loaded, so one holding a scene this
+## command just wrote still shows the old values. Reload the open scenes with no
+## unsaved changes, and report the others, whose edits a reload would discard.
+## Before 4.7 the editor cannot say which those are, so all of them are reported.
+func _refresh_open_dependents(written: Array) -> Dictionary:
+	var unsaved_known := EditorInterface.has_method("get_unsaved_scenes")
+	var unsaved: Array = []
+	if unsaved_known:
+		for p: String in EditorInterface.call("get_unsaved_scenes"):
+			unsaved.append(normalize_project_path(p))
+	var reloaded: Array = []
+	var stale: Array = []
+	for scene: String in get_open_scene_paths():
+		var uses := _depends_on_any(scene, written, {})
+		if not uses and is_active_scene_path(scene):
+			# An instance added since the last save is in the tree and not in the file.
+			for node: Node in walk_tree(get_edited_root()):
+				var from := node.scene_file_path
+				if node != get_edited_root() and not from.is_empty() and (from in written or _depends_on_any(from, written, {})):
+					uses = true
+					break
+		if not uses:
+			continue
+		if unsaved_known and scene not in unsaved:
+			EditorInterface.reload_scene_from_path(scene)
+			reloaded.append(scene)
+		else:
+			stale.append(scene)
+	var out := {}
+	if not reloaded.is_empty():
+		out["reloaded_scenes"] = reloaded
+	if not stale.is_empty():
+		out["stale_open_scenes"] = stale
+		out["suggestion"] = "The scenes in stale_open_scenes are open, instance a scene this call wrote, and %s, so they still show the old values. Save each with scene.save, then run scene.open --path <scene> --force." % (
+			"have unsaved changes" if unsaved_known else "may have unsaved changes (this editor cannot say)")
+	return out
+
+
+## Whether `path` reaches one of `targets` through the scenes it references.
+func _depends_on_any(path: String, targets: Array, seen: Dictionary) -> bool:
+	if seen.has(path) or not FileAccess.file_exists(path):
+		return false
+	seen[path] = true
+	for dep: String in ResourceLoader.get_dependencies(path):
+		# "uid://...::::res://..." or a bare path, by engine version and file.
+		var parts := dep.split("::", false)
+		var target := normalize_project_path(parts[parts.size() - 1])
+		if not is_scene_resource_path(target):
+			continue
+		if target in targets or _depends_on_any(target, targets, seen):
+			return true
+	return false
 
 
 ## Resolve path_filter to the scenes it names: every .tscn under a folder, or
@@ -457,9 +527,9 @@ func _eval_value(value: Variant) -> Variant:
 func get_command_docs() -> Dictionary:
 	return {
 		"batch.find_nodes_by_type": {
-			"description": "Find nodes in the edited scene matching a class (is_class or exact class name).",
+			"description": "Find nodes in the edited scene matching an engine class or a script class_name, subclasses included. An unknown name is refused.",
 			"params": [
-				doc_param("type", "String", true, "Node class to match (e.g. 'Sprite2D')."),
+				doc_param("type", "String", true, "Node class to match: an engine class such as 'Sprite2D', or a script class_name."),
 				doc_param("recursive", "bool", false, "Recurse into the whole tree (default true)."),
 			],
 		},
@@ -473,7 +543,7 @@ func get_command_docs() -> Dictionary:
 		"batch.set_property": {
 			"description": "Set one property on every node of a given class in the edited scene, in one undo action. --value is type-inferred. Undoable.",
 			"params": [
-				doc_param("type", "String", true, "Node class to match."),
+				doc_param("type", "String", true, "Node class to match: an engine class or a script class_name. An unknown name is refused."),
 				doc_param("property", "String", true, "Property to set (only on nodes that have it)."),
 				doc_param("value", "JSON", true, "Value (scalar, JSON, or Godot literal string), type-inferred."),
 			],
@@ -497,9 +567,9 @@ func get_command_docs() -> Dictionary:
 			],
 		},
 		"batch.cross_scene_set_property": {
-			"description": "Set a property on every matching-class node across scenes on disk (and live-edit the active open scene). Dry-run by default; writing needs --force with --dry-run=false. Skips open non-active scenes. A closed scene is loaded only when its text names a matching node type or instances another scene; one that references missing files, or logs errors while loading, is skipped and listed in unloadable_scenes rather than written.",
+			"description": "Set a property on every matching-class node across scenes on disk (and live-edit the active open scene). Dry-run by default; writing needs --force with --dry-run=false. Skips open non-active scenes. A closed scene is loaded only when its text names a matching node type or instances another scene; one that references missing files, or logs errors while loading, is skipped and listed in unloadable_scenes rather than written. An open scene that instances a written one is reloaded (reloaded_scenes), unless it has unsaved changes or the editor is older than 4.7, when stale_open_scenes names it.",
 			"params": [
-				doc_param("type", "String", true, "Node class to match."),
+				doc_param("type", "String", true, "Node class to match: an engine class or a script class_name. An unknown name is refused."),
 				doc_param("property", "String", true, "Property to set."),
 				doc_param("value", "JSON", true, "Value (type-inferred)."),
 				doc_param("path_filter", "String", false, "Folder to scan, or one .tscn file to target (default res://). A path that is neither is refused."),

@@ -666,7 +666,7 @@ func _execute_assert_step(step: Dictionary) -> Dictionary:
 		if result.has("result"):
 			return result["result"]
 		elif result.has("error"):
-			return {"passed": false, "error": str(result["error"])}
+			return {"passed": false, "error": str(result["error"].get("message", result["error"]))}
 		return {"passed": false, "error": "Unknown assertion error"}
 
 	else:
@@ -703,7 +703,7 @@ func get_command_docs() -> Dictionary:
 		"test.run_scenario": {
 			"description": "Run a scripted scenario against the playing game: a sequence of --steps (input/wait/assert/screenshot) driven over file IPC. Optionally (re)starts the scene first. Requires a playing scene. An 'input' step with an action and pressed true is RELEASED in the same batch unless it sets auto_release false, so a hold-then-wait needs that flag or it runs as a one-frame tap; a step that auto-released reports auto_released true. Each input step waits for the game to read its payload before the next step runs and reports consumed true or false, so adjacent steps no longer overwrite each other.",
 			"params": [
-				doc_param("steps", "Array", true, "Non-empty JSON array of step objects, each with a 'type': 'input' ({action, pressed, strength, auto_release, frame_delay, consume_timeout} or {keycode, pressed, shift, ctrl, alt, frame_delay, consume_timeout}), 'wait' ({seconds} or {node_path, timeout, poll_frames}), 'assert' ({text, partial} or {node_path, property, expected, operator}), or 'screenshot' ({save_path, half_resolution}). A keycode step's key name must resolve (the same rule as input.key), checked in the same preflight. A screenshot step with save_path has the GAME write the PNG there (user:// is the game's user-data dir) and reports save_path plus the written width/height; without one the capture is discarded and the step reports saved false. half_resolution defaults false when saving (a saved PNG is evidence, so downscaling is opt-in) and true for the discarded capture. All steps are prevalidated before playback or input: a key the step's type does not take, or an unknown type, is refused with -32602 in the router's unknown-param shape (unknown_params, a did-you-mean hint, declared_params) plus the zero-based step." ).merged({"schema": {"type": "array", "minItems": 1, "items": {"oneOf": _step_variants()}}}),
+				doc_param("steps", "Array", true, "Non-empty JSON array of step objects, each with a 'type': 'input' ({action, pressed, strength, auto_release, frame_delay, consume_timeout} or {keycode, pressed, shift, ctrl, alt, frame_delay, consume_timeout}), 'wait' ({seconds} or {node_path, timeout, poll_frames}), 'assert' ({text, partial} or {node_path, property, expected, operator}, where property may be a path such as position:x or shape:size), or 'screenshot' ({save_path, half_resolution}). A keycode step's key name must resolve (the same rule as input.key), checked in the same preflight. A screenshot step with save_path has the GAME write the PNG there (user:// is the game's user-data dir) and reports save_path plus the written width/height; without one the capture is discarded and the step reports saved false. half_resolution defaults false when saving (a saved PNG is evidence, so downscaling is opt-in) and true for the discarded capture. All steps are prevalidated before playback or input: a key the step's type does not take, or an unknown type, is refused with -32602 in the router's unknown-param shape (unknown_params, a did-you-mean hint, declared_params) plus the zero-based step." ).merged({"schema": {"type": "array", "minItems": 1, "items": {"oneOf": _step_variants()}}}),
 				doc_param("scene_path", "String", false, "'main', 'current', or a scene file path to (re)start before running; omit to use the already-playing scene."),
 			],
 		},
@@ -711,7 +711,7 @@ func get_command_docs() -> Dictionary:
 			"description": "Assert a property on a node in the running game compares as expected. The expected value is coerced to the live value's type before comparing; a pair that cannot be compared is passed false with a 'reason' naming both types. Requires a playing scene.",
 			"params": [
 				doc_param("node_path", "NodePath", true, "Node path relative to the running scene root."),
-				doc_param("property", "String", true, "Property to read."),
+				doc_param("property", "String", true, "Property to read, or a path into it: position:x, modulate:a, shape:size."),
 				doc_param("expected", "JSON", true, "Expected value. Godot literals work as strings: \"Vector2(64, 0)\", \"#ff0000\", \"true\", numbers."),
 				doc_param("operator", "String", false, "Comparison: eq (default), neq, gt, lt, gte, lte, contains, type_is."),
 			],
